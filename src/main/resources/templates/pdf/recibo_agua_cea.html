@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Recibo de Agua - Servicio Medido</title>
+    <style>
+        @page {
+            size: letter portrait;
+            margin: 12mm 15mm 12mm 15mm;
+            @bottom-right {
+                content: "Página " counter(page) " de " counter(pages);
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #64748b;
+            }
+            @bottom-left {
+                content: "Comisión y Administración de Agua Residencial - Sistema Gotremi";
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #64748b;
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            color: #1e293b;
+            background-color: #ffffff;
+            font-size: 9pt;
+            line-height: 1.35;
+        }
+
+        /* HEADER */
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+            border-bottom: 3px solid #0284c7;
+            padding-bottom: 8px;
+        }
+
+        .header-left {
+            width: 60%;
+            vertical-align: middle;
+        }
+
+        .header-right {
+            width: 40%;
+            vertical-align: middle;
+            text-align: right;
+        }
+
+        .brand-title {
+            font-size: 14pt;
+            font-weight: 800;
+            color: #0369a1;
+            letter-spacing: -0.5px;
+            text-transform: uppercase;
+        }
+
+        .brand-subtitle {
+            font-size: 8.5pt;
+            color: #475569;
+            margin-top: 2px;
+            font-weight: 500;
+        }
+
+        .receipt-badge {
+            display: inline-block;
+            background-color: #0284c7;
+            color: #ffffff;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 9pt;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .folio-text {
+            font-size: 8.5pt;
+            color: #334155;
+            font-weight: 600;
+        }
+
+        /* SUMMARY CARDS / USER DETAILS */
+        .details-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 8px 0;
+            margin-left: -8px;
+            margin-right: -8px;
+            margin-bottom: 12px;
+        }
+
+        .details-col {
+            width: 50%;
+            vertical-align: top;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 10px;
+        }
+
+        .card-header {
+            font-size: 8pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #0369a1;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 4px;
+            margin-bottom: 6px;
+            letter-spacing: 0.5px;
+        }
+
+        .info-row {
+            margin-bottom: 3px;
+            font-size: 8.5pt;
+        }
+
+        .info-label {
+            color: #64748b;
+            font-weight: 600;
+            display: inline-block;
+            width: 110px;
+        }
+
+        .info-value {
+            color: #0f172a;
+            font-weight: 700;
+        }
+
+        /* METRIC CARDS (READINGS) */
+        .metrics-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+            background-color: #f0f9ff;
+            border: 1px solid #bae6fd;
+            border-radius: 6px;
+        }
+
+        .metric-cell {
+            padding: 8px 10px;
+            text-align: center;
+            border-right: 1px solid #bae6fd;
+            width: 25%;
+        }
+
+        .metric-cell:last-child {
+            border-right: none;
+            background-color: #e0f2fe;
+        }
+
+        .metric-title {
+            font-size: 7.5pt;
+            text-transform: uppercase;
+            font-weight: 700;
+            color: #0369a1;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+
+        .metric-value {
+            font-size: 13pt;
+            font-weight: 800;
+            color: #0c4a6e;
+        }
+
+        .metric-unit {
+            font-size: 8pt;
+            font-weight: 600;
+            color: #0284c7;
+        }
+
+        /* CONSUMPTION HISTORY BAR CHART (CEA STYLE) */
+        .chart-box {
+            border: 1px solid #e2e8f0;
+            background-color: #ffffff;
+            border-radius: 6px;
+            padding: 10px;
+            margin-bottom: 12px;
+        }
+
+        .chart-title-table {
+            width: 100%;
+            margin-bottom: 8px;
+        }
+
+        .chart-title {
+            font-size: 8pt;
+            font-weight: 700;
+            color: #0f172a;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .chart-avg {
+            font-size: 8pt;
+            font-weight: 600;
+            color: #0284c7;
+            text-align: right;
+        }
+
+        .bars-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: center;
+            height: 90px;
+        }
+
+        .bar-col {
+            vertical-align: bottom;
+            padding: 0 4px;
+            height: 70px;
+        }
+
+        .bar-wrapper {
+            width: 100%;
+            height: 65px;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+
+        .bar-pill {
+            background-color: #38bdf8;
+            border-top: 2px solid #0284c7;
+            border-radius: 3px 3px 0 0;
+            width: 26px;
+            margin: 0 auto;
+        }
+
+        .bar-pill.current {
+            background-color: #0284c7;
+            border-top: 2px solid #0369a1;
+        }
+
+        .bar-label-val {
+            font-size: 7pt;
+            font-weight: 700;
+            color: #0369a1;
+            margin-bottom: 2px;
+        }
+
+        .bar-label-month {
+            font-size: 7.5pt;
+            font-weight: 600;
+            color: #475569;
+            margin-top: 4px;
+            border-top: 1px solid #cbd5e1;
+            padding-top: 2px;
+        }
+
+        /* TARIFF BREAKDOWN TABLE */
+        .breakdown-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+        }
+
+        .breakdown-table th {
+            background-color: #0f172a;
+            color: #ffffff;
+            font-size: 7.5pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 5px 8px;
+            text-align: left;
+        }
+
+        .breakdown-table th.num, .breakdown-table td.num {
+            text-align: right;
+        }
+
+        .breakdown-table td {
+            padding: 5px 8px;
+            font-size: 8pt;
+            border-bottom: 1px solid #e2e8f0;
+            color: #334155;
+        }
+
+        .breakdown-table tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+
+        /* TOTALS AND PAYMENT BOX */
+        .bottom-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+        }
+
+        .notice-box {
+            width: 55%;
+            vertical-align: top;
+            padding-right: 12px;
+        }
+
+        .eco-banner {
+            background-color: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            border-radius: 6px;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+        }
+
+        .eco-title {
+            font-size: 8pt;
+            font-weight: 700;
+            color: #065f46;
+            margin-bottom: 2px;
+        }
+
+        .eco-text {
+            font-size: 7.5pt;
+            color: #047857;
+            line-height: 1.25;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 8pt;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .status-PAGADO {
+            background-color: #dcfce7;
+            color: #166534;
+            border: 1px solid #86efac;
+        }
+
+        .status-PENDIENTE {
+            background-color: #fef9c3;
+            color: #854d0e;
+            border: 1px solid #fde047;
+        }
+
+        .status-VENCIDO {
+            background-color: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fca5a5;
+        }
+
+        .totals-box {
+            width: 45%;
+            vertical-align: top;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+
+        .totals-row {
+            width: 100%;
+            font-size: 8.5pt;
+            margin-bottom: 3px;
+        }
+
+        .totals-row.final {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 2px solid #0284c7;
+            font-size: 11pt;
+            font-weight: 800;
+            color: #0c4a6e;
+        }
+
+        /* PAYMENT TALON / FOOTER */
+        .talon-container {
+            border: 1px dashed #94a3b8;
+            border-radius: 6px;
+            padding: 8px 12px;
+            background-color: #fafafa;
+        }
+
+        .talon-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .talon-barcode {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12pt;
+            letter-spacing: 4px;
+            font-weight: 700;
+            color: #1e293b;
+            margin-top: 2px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. HEADER -->
+    <table class="header-table">
+        <tr>
+            <td class="header-left">
+                <div class="brand-title" th:text="${condominioNombre}">ADMINISTRACIÓN DE AGUA POTABLE</div>
+                <div class="brand-subtitle">Servicio de Medición y Facturación Hidráulica Residencial</div>
+            </td>
+            <td class="header-right">
+                <div class="receipt-badge">Recibo Oficial de Agua</div>
+                <div class="folio-text">Folio: <span th:text="${folioRecibo}">AG-202609-001</span></div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 2. USER AND METER DETAILS -->
+    <table class="details-table">
+        <tr>
+            <td class="details-col">
+                <div class="card-header">Datos del Suministro y Residencia</div>
+                <div class="info-row">
+                    <span class="info-label">Unidad / Casa:</span>
+                    <span class="info-value" th:text="${casaNumero}">Casa 102</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Calle / Ubicación:</span>
+                    <span class="info-value" th:text="${calle}">Circuito Los Pinos 45</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Tipo de Servicio:</span>
+                    <span class="info-value">Doméstico Residencial</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">No. de Medidor:</span>
+                    <span class="info-value" th:text="${numeroMedidor}">MED-102-AQ</span>
+                </div>
+            </td>
+            <td class="details-col">
+                <div class="card-header">Datos del Período de Facturación</div>
+                <div class="info-row">
+                    <span class="info-label">Mes Facturado:</span>
+                    <span class="info-value" th:text="${periodoFacturado}">Septiembre 2026</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Fecha de Lectura:</span>
+                    <span class="info-value" th:text="${fechaLectura}">25/09/2026</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Fecha de Emisión:</span>
+                    <span class="info-value" th:text="${fechaEmision}">28/09/2026</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Límite de Pago:</span>
+                    <span class="info-value" style="color: #b91c1c;" th:text="${fechaVencimiento}">10/10/2026</span>
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 3. METER READINGS METRICS -->
+    <table class="metrics-table">
+        <tr>
+            <td class="metric-cell">
+                <div class="metric-title">Lectura Anterior</div>
+                <div class="metric-value">
+                    <span th:text="${#numbers.formatDecimal(lecturaAnterior, 1, 2)}">120.00</span>
+                    <span class="metric-unit">m³</span>
+                </div>
+            </td>
+            <td class="metric-cell">
+                <div class="metric-title">Lectura Actual</div>
+                <div class="metric-value">
+                    <span th:text="${#numbers.formatDecimal(lecturaActual, 1, 2)}">134.50</span>
+                    <span class="metric-unit">m³</span>
+                </div>
+            </td>
+            <td class="metric-cell">
+                <div class="metric-title">Días de Consumo</div>
+                <div class="metric-value">
+                    <span th:text="${diasPeriodo}">30</span>
+                    <span class="metric-unit">días</span>
+                </div>
+            </td>
+            <td class="metric-cell">
+                <div class="metric-title">Consumo del Período</div>
+                <div class="metric-value" style="color: #0284c7;">
+                    <span th:text="${#numbers.formatDecimal(consumoM3, 1, 2)}">14.50</span>
+                    <span class="metric-unit">m³</span>
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 4. HISTORICAL CONSUMPTION BARS (CEA STYLE) -->
+    <div class="chart-box">
+        <table class="chart-title-table">
+            <tr>
+                <td class="chart-title">Historial Comparativo de Consumo (Últimos Meses)</td>
+                <td class="chart-avg">Consumo Promedio: <strong th:text="${#numbers.formatDecimal(consumoPromedio, 1, 1)} + ' m³'">13.2 m³</strong></td>
+            </tr>
+        </table>
+        <table class="bars-table">
+            <tr>
+                <td class="bar-col" th:each="item, iterStat : ${historialConsumo}">
+                    <div class="bar-label-val" th:text="${#numbers.formatDecimal(item.consumoM3, 1, 1)} + ' m³'">14.5 m³</div>
+                    <div class="bar-wrapper">
+                        <div th:class="${iterStat.last} ? 'bar-pill current' : 'bar-pill'"
+                             th:style="'height: ' + ${item.alturaPorcentaje} + '%;'"></div>
+                    </div>
+                    <div class="bar-label-month" th:text="${item.mesNombre}">Sep</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <!-- 5. TARIFF BREAKDOWN TABLE -->
+    <table class="breakdown-table">
+        <thead>
+            <tr>
+                <th>Concepto / Bloque Tarifario</th>
+                <th class="num">Volumen</th>
+                <th class="num">Tarifa Unitaria</th>
+                <th class="num">Importe</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>
+                    <strong>Consumo Base</strong> (Hasta <span th:text="${#numbers.formatDecimal(limiteBase, 1, 0)}">20</span> m³)
+                </td>
+                <td class="num" th:text="${#numbers.formatDecimal(consumoBaseM3, 1, 2)} + ' m³'">14.50 m³</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(precioBase, 1, 2)} + '/m³'">$15.00/m³</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(importeBase, 1, 2)}">$217.50</td>
+            </tr>
+            <tr th:if="${consumoExcedenteM3 > 0}">
+                <td>
+                    <strong style="color: #b91c1c;">Consumo Excedente</strong> (Mayor a <span th:text="${#numbers.formatDecimal(limiteBase, 1, 0)}">20</span> m³)
+                </td>
+                <td class="num" th:text="${#numbers.formatDecimal(consumoExcedenteM3, 1, 2)} + ' m³'">0.00 m³</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(precioExcedente, 1, 2)} + '/m³'">$25.00/m³</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(importeExcedente, 1, 2)}">$0.00</td>
+            </tr>
+            <tr th:if="${cuotaFija > 0}">
+                <td>
+                    <strong>Cuota Fija de Mantenimiento de Red y Distribución</strong>
+                </td>
+                <td class="num">1 Servicio</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(cuotaFija, 1, 2)}">$50.00</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(cuotaFija, 1, 2)}">$50.00</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- 6. TOTALS & NOTICE -->
+    <table class="bottom-table">
+        <tr>
+            <td class="notice-box">
+                <div class="eco-banner">
+                    <div class="eco-title">💧 Cuidar el agua es compromiso de todos</div>
+                    <div class="eco-text">
+                        Detectar fugas internas en inodoros y grifos puede ahorrar hasta un 30% de tu facturación mensual. Reporta anomalías a la administración.
+                    </div>
+                </div>
+                <div style="margin-top: 6px;">
+                    <span style="font-size: 8pt; font-weight: 600; color: #475569;">Estatus del Cargo: </span>
+                    <span th:class="'status-badge status-' + ${cargoEstatus}" th:text="${cargoEstatus}">PENDIENTE</span>
+                </div>
+            </td>
+            <td class="totals-box">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr class="totals-row">
+                        <td style="color: #64748b;">Subtotal Consumo:</td>
+                        <td style="text-align: right; font-weight: 600;" th:text="'$' + ${#numbers.formatDecimal(subtotalConsumo, 1, 2)}">$217.50</td>
+                    </tr>
+                    <tr class="totals-row" th:if="${cuotaFija > 0}">
+                        <td style="color: #64748b;">Cuota de Infraestructura:</td>
+                        <td style="text-align: right; font-weight: 600;" th:text="'$' + ${#numbers.formatDecimal(cuotaFija, 1, 2)}">$50.00</td>
+                    </tr>
+                    <tr class="totals-row">
+                        <td style="color: #64748b;">IVA / Impuestos:</td>
+                        <td style="text-align: right; font-weight: 600;">$0.00 (Exento)</td>
+                    </tr>
+                    <tr class="totals-row final">
+                        <td>TOTAL A PAGAR:</td>
+                        <td style="text-align: right;" th:text="'$' + ${#numbers.formatDecimal(montoTotal, 1, 2)} + ' MXN'">$217.50 MXN</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 7. TALÓN DE PAGO Y VERIFICACIÓN -->
+    <div class="talon-container">
+        <table class="talon-table">
+            <tr>
+                <td style="width: 70%; vertical-align: middle;">
+                    <div style="font-size: 7.5pt; font-weight: 700; color: #475569; text-transform: uppercase;">Talón de Pago / Verificación Digital</div>
+                    <div class="talon-barcode" th:text="${codigoBarras}">*AGUA-2026-09-102-21750*</div>
+                    <div style="font-size: 7pt; color: #64748b; margin-top: 2px;">
+                        Paga en línea desde el portal o app de residentes escaneando o referenciando este folio.
+                    </div>
+                </td>
+                <td style="width: 30%; text-align: right; vertical-align: middle;">
+                    <div style="font-size: 7.5pt; color: #64748b;">Importe Exacto:</div>
+                    <div style="font-size: 11pt; font-weight: 800; color: #0f172a;" th:text="'$' + ${#numbers.formatDecimal(montoTotal, 1, 2)}">$217.50</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+</body>
+</html>

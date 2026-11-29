@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Comprobante de Pago Oficial</title>
+    <style>
+        @page {
+            size: letter portrait;
+            margin: 14mm 16mm 14mm 16mm;
+            @bottom-right {
+                content: "Página " counter(page) " de " counter(pages);
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #64748b;
+            }
+            @bottom-left {
+                content: "Sistema de Cobranza y Administración de Condominios - Gotremi";
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #64748b;
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            color: #1e293b;
+            background-color: #ffffff;
+            font-size: 9pt;
+            line-height: 1.35;
+        }
+
+        /* HEADER */
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+            border-bottom: 3px solid #059669;
+            padding-bottom: 8px;
+        }
+
+        .header-left {
+            width: 55%;
+            vertical-align: middle;
+        }
+
+        .header-right {
+            width: 45%;
+            vertical-align: middle;
+            text-align: right;
+        }
+
+        .brand-title {
+            font-size: 14pt;
+            font-weight: 800;
+            color: #064e3b;
+            letter-spacing: -0.5px;
+            text-transform: uppercase;
+        }
+
+        .brand-subtitle {
+            font-size: 8.5pt;
+            color: #475569;
+            margin-top: 2px;
+            font-weight: 500;
+        }
+
+        .receipt-badge {
+            display: inline-block;
+            background-color: #059669;
+            color: #ffffff;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 9pt;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .folio-text {
+            font-size: 9pt;
+            color: #0f172a;
+            font-weight: 700;
+        }
+
+        /* STATUS CALLOUT */
+        .status-callout {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+
+        .status-APROBADO {
+            background-color: #ecfdf5;
+            border: 1px solid #6ee7b7;
+        }
+
+        .status-PENDIENTE_CONCILIACION {
+            background-color: #fefce8;
+            border: 1px solid #fde047;
+        }
+
+        .status-RECHAZADO {
+            background-color: #fef2f2;
+            border: 1px solid #fca5a5;
+        }
+
+        .status-title {
+            font-size: 9.5pt;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .status-desc {
+            font-size: 8pt;
+            color: #475569;
+            margin-top: 2px;
+        }
+
+        /* DETAIL CARDS */
+        .details-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 8px 0;
+            margin-left: -8px;
+            margin-right: -8px;
+            margin-bottom: 12px;
+        }
+
+        .details-col {
+            width: 50%;
+            vertical-align: top;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 8px 10px;
+        }
+
+        .card-header {
+            font-size: 8pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #065f46;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 4px;
+            margin-bottom: 6px;
+            letter-spacing: 0.5px;
+        }
+
+        .info-row {
+            margin-bottom: 3px;
+            font-size: 8.5pt;
+        }
+
+        .info-label {
+            color: #64748b;
+            font-weight: 600;
+            display: inline-block;
+            width: 120px;
+        }
+
+        .info-value {
+            color: #0f172a;
+            font-weight: 700;
+        }
+
+        /* BREAKDOWN TABLE */
+        .breakdown-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+        }
+
+        .breakdown-table th {
+            background-color: #064e3b;
+            color: #ffffff;
+            font-size: 7.5pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            padding: 6px 8px;
+            text-align: left;
+        }
+
+        .breakdown-table th.num, .breakdown-table td.num {
+            text-align: right;
+        }
+
+        .breakdown-table td {
+            padding: 6px 8px;
+            font-size: 8pt;
+            border-bottom: 1px solid #e2e8f0;
+            color: #334155;
+        }
+
+        .breakdown-table tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+
+        /* TOTALS AND HOUSE SITUATION */
+        .bottom-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+        }
+
+        .situation-box {
+            width: 52%;
+            vertical-align: top;
+            padding-right: 12px;
+        }
+
+        .house-balance-card {
+            background-color: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 10px;
+        }
+
+        .totals-box {
+            width: 48%;
+            vertical-align: top;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+
+        .totals-row {
+            width: 100%;
+            font-size: 8.5pt;
+            margin-bottom: 3px;
+        }
+
+        .totals-row.final {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 2px solid #059669;
+            font-size: 11pt;
+            font-weight: 800;
+            color: #064e3b;
+        }
+
+        /* DIGITAL SEAL */
+        .seal-box {
+            border: 1px dashed #94a3b8;
+            border-radius: 6px;
+            padding: 8px 12px;
+            background-color: #fafafa;
+        }
+
+        .seal-title {
+            font-size: 7.5pt;
+            font-weight: 700;
+            color: #475569;
+            text-transform: uppercase;
+            margin-bottom: 2px;
+        }
+
+        .seal-hash {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 6.5pt;
+            color: #64748b;
+            word-break: break-all;
+            line-height: 1.2;
+        }
+
+        .legal-notice {
+            font-size: 6.8pt;
+            color: #94a3b8;
+            margin-top: 4px;
+            line-height: 1.2;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. HEADER -->
+    <table class="header-table">
+        <tr>
+            <td class="header-left">
+                <div class="brand-title" th:text="${condominioNombre}">ADMINISTRACIÓN DE CONDOMINIO</div>
+                <div class="brand-subtitle">Comprobante Oficial de Cobranza e Ingreso a Caja</div>
+            </td>
+            <td class="header-right">
+                <div class="receipt-badge">Recibo de Cobro</div>
+                <div class="folio-text">Folio: <span th:text="${folioTransaccion}">PAG-20260929-ABCD1234</span></div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 2. STATUS CALLOUT -->
+    <div th:class="'status-callout status-' + ${estatusPago}">
+        <table style="width: 100%;">
+            <tr>
+                <td style="width: 70%;">
+                    <div class="status-title" th:if="${estatusPago == 'APROBADO'}" style="color: #065f46;">
+                        ✓ Transacción Aprobada y Conciliada
+                    </div>
+                    <div class="status-title" th:if="${estatusPago == 'PENDIENTE_CONCILIACION'}" style="color: #854d0e;">
+                        ⏳ En Espera de Validación y Conciliación Bancaria
+                    </div>
+                    <div class="status-title" th:if="${estatusPago == 'RECHAZADO'}" style="color: #991b1b;">
+                        ✕ Pago Rechazado
+                    </div>
+                    <div class="status-desc" th:if="${estatusPago == 'APROBADO'}">
+                        Los fondos han sido acreditados y amortizados en las cuentas del condominio.
+                    </div>
+                    <div class="status-desc" th:if="${estatusPago == 'PENDIENTE_CONCILIACION'}">
+                        El comprobante fue recibido y está pendiente de validación por la administración.
+                    </div>
+                </td>
+                <td style="width: 30%; text-align: right; vertical-align: middle;">
+                    <div style="font-size: 7.5pt; color: #64748b;">Fecha Operación:</div>
+                    <div style="font-size: 8.5pt; font-weight: 700; color: #0f172a;" th:text="${fechaOperacion}">29/09/2026 14:30</div>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <!-- 3. DETAILS -->
+    <table class="details-table">
+        <tr>
+            <td class="details-col">
+                <div class="card-header">Datos del Inmueble y Residente</div>
+                <div class="info-row">
+                    <span class="info-label">Unidad / Casa:</span>
+                    <span class="info-value" th:text="${casaNumero}">Casa 102</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Ubicación / Calle:</span>
+                    <span class="info-value" th:text="${calle}">Circuito Los Pinos 45</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">Tipo de Operación:</span>
+                    <span class="info-value" th:text="${tipoOperacion}">PAGO DE CARGOS</span>
+                </div>
+            </td>
+            <td class="details-col">
+                <div class="card-header">Detalle del Método de Pago</div>
+                <div class="info-row">
+                    <span class="info-label">Método Utilizado:</span>
+                    <span class="info-value" th:text="${metodoPago}">MERCADO PAGO</span>
+                </div>
+                <div class="info-row" th:if="${bancoOrigen != null}">
+                    <span class="info-label">Banco Origen:</span>
+                    <span class="info-value" th:text="${bancoOrigen}">BBVA</span>
+                </div>
+                <div class="info-row" th:if="${claveRastreoSpei != null}">
+                    <span class="info-label">Clave Rastreo SPEI:</span>
+                    <span class="info-value" th:text="${claveRastreoSpei}">2026092940014</span>
+                </div>
+                <div class="info-row" th:if="${referenciaBancaria != null}">
+                    <span class="info-label">Referencia / Folio:</span>
+                    <span class="info-value" th:text="${referenciaBancaria}">REF-89231</span>
+                </div>
+                <div class="info-row" th:if="${fechaConciliacion != null}">
+                    <span class="info-label">Fecha Conciliación:</span>
+                    <span class="info-value" th:text="${fechaConciliacion}">29/09/2026 15:00</span>
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 4. APPLIED CHARGES BREAKDOWN -->
+    <table class="breakdown-table">
+        <thead>
+            <tr>
+                <th>Concepto Aplicado</th>
+                <th>Tipo de Cargo</th>
+                <th class="num">Monto Aplicado</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr th:each="det : ${detalles}">
+                <td>
+                    <strong th:text="${det.concepto}">Mantenimiento Septiembre 2026</strong>
+                </td>
+                <td th:text="${det.tipoCargo}">CUOTA_ORDINARIA</td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(det.montoAplicado, 1, 2)} + ' MXN'">$1,500.00 MXN</td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(detalles)}">
+                <td colspan="2">
+                    <strong th:if="${tipoOperacion == 'RECARGA_SALDO_A_FAVOR'}">Abono Directo a Saldo a Favor</strong>
+                    <strong th:unless="${tipoOperacion == 'RECARGA_SALDO_A_FAVOR'}">Pago General a Cuenta</strong>
+                </td>
+                <td class="num" th:text="'$' + ${#numbers.formatDecimal(montoTotal, 1, 2)} + ' MXN'">$1,500.00 MXN</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- 5. TOTALS AND HOUSE SITUATION -->
+    <table class="bottom-table">
+        <tr>
+            <td class="situation-box">
+                <div class="house-balance-card">
+                    <div style="font-size: 7.5pt; font-weight: 700; color: #475569; text-transform: uppercase; margin-bottom: 4px;">Estado Actual de la Unidad</div>
+                    <table style="width: 100%; font-size: 8pt;">
+                        <tr>
+                            <td style="color: #64748b;">Saldo a Favor Disponible:</td>
+                            <td style="text-align: right; font-weight: 700; color: #059669;" th:text="'$' + ${#numbers.formatDecimal(saldoAFavorActual, 1, 2)}">$0.00</td>
+                        </tr>
+                        <tr>
+                            <td style="color: #64748b;">Adeudo Total Pendiente:</td>
+                            <td style="text-align: right; font-weight: 700; color: #b91c1c;" th:text="'$' + ${#numbers.formatDecimal(totalAdeudoActual, 1, 2)}">$0.00</td>
+                        </tr>
+                    </table>
+                </div>
+            </td>
+            <td class="totals-box">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr class="totals-row">
+                        <td style="color: #64748b;">Moneda:</td>
+                        <td style="text-align: right; font-weight: 600;">MXN (Pesos Mexicanos)</td>
+                    </tr>
+                    <tr class="totals-row">
+                        <td style="color: #64748b;">Método:</td>
+                        <td style="text-align: right; font-weight: 600;" th:text="${metodoPago}">MERCADO PAGO</td>
+                    </tr>
+                    <tr class="totals-row final">
+                        <td>TOTAL PAGADO:</td>
+                        <td style="text-align: right;" th:text="'$' + ${#numbers.formatDecimal(montoTotal, 1, 2)} + ' MXN'">$1,500.00 MXN</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    <!-- 6. DIGITAL SEAL & AUDIT -->
+    <div class="seal-box">
+        <div class="seal-title">Sello Digital y Cadena de Verificación Interna</div>
+        <div class="seal-hash" th:text="${selloDigital}">
+            SHA256: 4f8b9e1c2d3a4f5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b | TENANT: GOTREMI | AUTENTICADO
+        </div>
+        <div class="legal-notice">
+            Este comprobante es un recibo administrativo de control interno del condominio emitido por la administración. Conservar para cualquier aclaración contable.
+        </div>
+    </div>
+
+</body>
+</html>

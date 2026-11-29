@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title th:text="${titulo}">Notificación Gotremi</title>
+    <style>
+        /* Reset y estilos base */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #f1f5f9;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            color: #334155;
+        }
+
+        table {
+            border-collapse: collapse;
+            mso-table-lspace: 0pt;
+            mso-table-rspace: 0pt;
+        }
+
+        td {
+            padding: 0;
+        }
+
+        img {
+            border: 0;
+            outline: none;
+            text-decoration: none;
+            display: block;
+        }
+
+        /* Contenedor Principal */
+        .wrapper {
+            width: 100%;
+            table-layout: fixed;
+            background-color: #f1f5f9;
+            padding: 32px 16px;
+        }
+
+        .main-card {
+            background-color: #ffffff;
+            margin: 0 auto;
+            max-width: 600px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+            border: 1px solid #e2e8f0;
+        }
+
+        /* Encabezado */
+        .header {
+            padding: 24px 32px;
+            background-color: #ffffff;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .logo-img {
+            max-height: 48px;
+            max-width: 180px;
+            height: auto;
+            object-fit: contain;
+        }
+
+        .tenant-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f172a;
+            text-align: right;
+            margin: 0;
+        }
+
+        /* Cuerpo */
+        .body-content {
+            padding: 32px;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            margin-bottom: 16px;
+        }
+
+        .title {
+            font-size: 22px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.3;
+            margin: 0 0 16px 0;
+        }
+
+        .message-box {
+            font-size: 15px;
+            line-height: 1.65;
+            color: #475569;
+            margin-bottom: 24px;
+            white-space: pre-line;
+            word-break: break-word;
+        }
+
+        /* Metadatos */
+        .metadata-container {
+            background-color: #f8fafc;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            padding: 16px;
+            margin-bottom: 24px;
+        }
+
+        .metadata-row {
+            padding: 4px 0;
+            font-size: 13px;
+        }
+
+        .metadata-label {
+            font-weight: 600;
+            color: #64748b;
+            display: inline-block;
+            min-width: 120px;
+        }
+
+        .metadata-value {
+            color: #1e293b;
+            font-weight: 500;
+        }
+
+        /* Botón de Acción */
+        .btn-wrapper {
+            padding: 8px 0 16px 0;
+        }
+
+        .btn-primary {
+            display: inline-block;
+            padding: 12px 28px;
+            color: #ffffff !important;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        /* Pie de página */
+        .footer {
+            background-color: #f8fafc;
+            padding: 24px 32px;
+            border-top: 1px solid #f1f5f9;
+            text-align: center;
+        }
+
+        .footer-text {
+            font-size: 12px;
+            line-height: 1.5;
+            color: #94a3b8;
+            margin: 0 0 8px 0;
+        }
+
+        .footer-disclaimer {
+            font-size: 11px;
+            color: #cbd5e1;
+            margin: 0;
+        }
+    </style>
+</head>
+
+<body>
+    <table class="wrapper" role="presentation" width="100%">
+        <tr>
+            <td align="center">
+                <table class="main-card" role="presentation" width="100%">
+                    <!-- Encabezado con Logo y Tenant -->
+                    <tr>
+                        <td class="header">
+                            <table width="100%" role="presentation">
+                                <tr>
+                                    <td align="left" style="vertical-align: middle;">
+                                        <!-- Logo dinámico o CID por defecto -->
+                                        <img th:if="${logoUrl != null and !logoUrl.isBlank()}" th:src="${logoUrl}"
+                                            th:alt="${tenantNombre ?: 'Logo'}" class="logo-img" />
+                                        <img th:unless="${logoUrl != null and !logoUrl.isBlank()}" src="cid:defaultLogo"
+                                            alt="Gotremi" class="logo-img" />
+                                    </td>
+                                    <td align="right" style="vertical-align: middle;">
+                                        <p class="tenant-title"
+                                            th:text="${tenantNombre != null and !tenantNombre.isBlank() ? tenantNombre : 'Gotremi Cloud'}">
+                                            Gotremi</p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+
+                    <!-- Contenido Principal -->
+                    <tr>
+                        <td class="body-content">
+                            <!-- Badge de tipo -->
+                            <span class="badge"
+                                th:style="'background-color: ' + ${badgeBgColor} + '; color: ' + ${badgeTextColor} + ';'"
+                                th:text="${tipo}">INFO</span>
+
+                            <!-- Título -->
+                            <h1 class="title" th:text="${titulo}">Asunto de la Notificación</h1>
+
+                            <!-- Mensaje -->
+                            <div class="message-box" th:text="${contenido}">Cuerpo del mensaje con escape HTML seguro y
+                                soporte de saltos de línea.</div>
+
+                            <!-- Tabla de Metadatos Opcionales -->
+                            <div th:if="${metadatos != null and !metadatos.isEmpty()}" class="metadata-container">
+                                <div th:each="entry : ${metadatos}"
+                                    th:if="${entry.key != 'logoUrl' and entry.key != 'tenantNombre' and entry.key != 'colorPrimario' and entry.key != 'botonTexto' and entry.key != 'botonUrl'}"
+                                    class="metadata-row">
+                                    <span class="metadata-label" th:text="${entry.key} + ':'">Clave:</span>
+                                    <span class="metadata-value" th:text="${entry.value}">Valor</span>
+                                </div>
+                            </div>
+
+                            <!-- Botón de Llamada a la Acción Opcional -->
+                            <div th:if="${botonUrl != null and !botonUrl.isBlank()}" class="btn-wrapper">
+                                <a th:href="${botonUrl}" th:style="'background-color: ' + ${colorPrimario} + ';'"
+                                    class="btn-primary"
+                                    th:text="${botonTexto != null and !botonTexto.isBlank() ? botonTexto : 'Ver Detalles'}"
+                                    target="_blank">Ver Detalles</a>
+                            </div>
+                        </td>
+                    </tr>
+
+                    <!-- Pie de Página Institucional -->
+                    <tr>
+                        <td class="footer">
+                            <p class="footer-text">
+                                Notificación enviada a través de la plataforma.
+                                <strong
+                                    th:text="${tenantNombre != null and !tenantNombre.isBlank() ? tenantNombre : 'Gotremi'}">Gotremi</strong>.
+                            </p>
+                            <p class="footer-disclaimer">
+                                Este es un correo automático del sistema. Por favor no responda directamente a esta
+                                dirección.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+
+</html>

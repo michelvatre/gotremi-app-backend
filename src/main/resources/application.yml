@@ -1,0 +1,160 @@
+server:
+  port: ${PORT:8081}
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: ms-gotremi
+  config:
+    import: optional:classpath:application-local.yml
+
+  # Concurrencia nativa Java 21 (Project Loom)
+  threads:
+    virtual:
+      enabled: true
+
+  # Carga de Archivos Multipart
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: ${MAX_FILE_SIZE:250MB}
+      max-request-size: ${MAX_REQUEST_SIZE:260MB}
+
+  # Configuración de Base de Datos PostgreSQL
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/gotremi_db}
+    username: ${SPRING_DATASOURCE_USERNAME:gotremi_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+
+  # JPA / Hibernate
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        "[format_sql]": true
+
+  # Flyway Migrations (Aislado por microservicio para no colisionar con ms-oauth2)
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    out-of-order: true
+    locations: classpath:db/migration
+    schemas: ${FLYWAY_SCHEMAS:util,condominio,public}
+    table: ${FLYWAY_TABLE:flyway_schema_history_gotremi}
+
+  # OAuth2 Resource Server (Validación JWT con MS OAuth2)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_SERVER_JWK_SET_URI:http://localhost:8080/oauth2/jwks}
+          issuer-uri: ${AUTH_SERVER_ISSUER_URI:http://localhost:8080}
+
+  # Configuración de Correo Electrónico SMTP
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    protocol: ${SPRING_MAIL_PROTOCOL:smtp}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: ${SPRING_MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${SPRING_MAIL_SMTP_STARTTLS_ENABLE:true}
+            required: ${SPRING_MAIL_SMTP_STARTTLS_REQUIRED:false}
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  # Configuración de Plantillas Thymeleaf para Emails
+  thymeleaf:
+    check-template-location: false
+
+# Documentación Swagger / OpenAPI
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: method
+
+# Logging y Trazabilidad
+logging:
+  level:
+    root: INFO
+    "com.gotremi": DEBUG
+    "org.springframework.security": INFO
+    "org.springframework.security.oauth2": INFO
+
+# Configuración Cloudflare R2 (S3 Compatible API)
+cloud:
+  r2:
+    endpoint: ${R2_ENDPOINT:}
+    access-key: ${R2_ACCESS_KEY:}
+    secret-key: ${R2_SECRET_KEY:}
+    bucket-name: ${R2_BUCKET_NAME:}
+    region: ${R2_REGION:auto}
+    public-url-base: ${R2_PUBLIC_URL_BASE:}
+    presigned-url-duration-minutes: ${R2_PRESIGNED_URL_DURATION_MINUTES:60}
+    # Listas Blancas Dinámicas por Categoría (100% Configurable vía Variables de Entorno)
+    categories:
+      IMAGEN:
+        allowed-mimes: ${R2_CAT_IMAGEN_ALLOWED_MIMES:image/jpeg,image/png,image/webp,image/heic,image/heif,image/svg+xml,image/x-icon,image/vnd.microsoft.icon}
+        max-size-mb: ${R2_CAT_IMAGEN_MAX_SIZE_MB:5}
+      VIDEO:
+        # Formatos estándar y Apple iOS iPhone (.mov via video/quicktime, .m4v, .mp4, etc.)
+        allowed-mimes: ${R2_CAT_VIDEO_ALLOWED_MIMES:video/mp4,video/quicktime,video/x-m4v,video/webm,video/3gpp,video/x-msvideo}
+        max-size-mb: ${R2_CAT_VIDEO_MAX_SIZE_MB:250}
+      DOCUMENTO:
+        allowed-mimes: ${R2_CAT_DOCUMENTO_ALLOWED_MIMES:application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/x-tika-ooxml,application/msword,application/xml,text/xml,image/jpeg,image/png,image/webp,image/heic,image/heif}
+        max-size-mb: ${R2_CAT_DOCUMENTO_MAX_SIZE_MB:20}
+      ACREDITACIONES:
+        allowed-mimes: ${R2_CAT_ACREDITACIONES_ALLOWED_MIMES:application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/x-tika-ooxml,application/msword,image/jpeg,image/png,image/webp,image/heic,image/heif}
+        max-size-mb: ${R2_CAT_ACREDITACIONES_MAX_SIZE_MB:20}
+        force-private: ${R2_CAT_ACREDITACIONES_FORCE_PRIVATE:true}
+      EVIDENCIAS_CARGO:
+        # Soporte completo iPhone/Android: fotos (JPG/PNG/HEIC), videos iPhone (.mov / QuickTime, MP4, M4V) y documentos PDF
+        allowed-mimes: ${R2_CAT_EVIDENCIAS_CARGO_ALLOWED_MIMES:image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/x-m4v,video/webm,video/3gpp,application/pdf}
+        max-size-mb: ${R2_CAT_EVIDENCIAS_CARGO_MAX_SIZE_MB:250}
+      PAGOS_COMPROBANTES:
+        allowed-mimes: ${R2_CAT_PAGOS_ALLOWED_MIMES:image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf}
+        max-size-mb: ${R2_CAT_PAGOS_MAX_SIZE_MB:10}
+      GENERAL:
+        allowed-mimes: ${R2_CAT_GENERAL_ALLOWED_MIMES:image/jpeg,image/png,application/pdf,text/plain}
+        max-size-mb: ${R2_CAT_GENERAL_MAX_SIZE_MB:10}
+
+# Configuración de Seguridad y CORS (100% Configurable vía Variables de Entorno - 0 Hardcode)
+app:
+  security:
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://admon.localhost:4200,http://mallorca1.localhost:4200,http://localhost:3000,http://127.0.0.1:4200,http://*.localhost:*,http://*.localtest.me:*}
+      allowed-methods: ${CORS_ALLOWED_METHODS:GET,POST,PUT,DELETE,PATCH,OPTIONS}
+      allowed-headers: ${CORS_ALLOWED_HEADERS:Authorization,Content-Type,X-Requested-With,Accept,Origin,Access-Control-Request-Method,Access-Control-Request-Headers,x-client-id}
+      exposed-headers: ${CORS_EXPOSED_HEADERS:Authorization,Content-Disposition,x-client-id}
+      allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}
+      max-age-seconds: ${CORS_MAX_AGE_SECONDS:3600}
+    crypto:
+      secret-key: ${CRYPTO_SECRET_KEY:}
+  services:
+    auth-server-url: ${AUTH_SERVER_URL:${AUTH_SERVER_ISSUER_URI:http://localhost:8080}}
+    connect-timeout-ms: ${AUTH_CLIENT_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${AUTH_CLIENT_READ_TIMEOUT_MS:5000}
+    m2m:
+      enabled: ${M2M_ROLE_SYNC_ENABLED:true}
+      token-uri: ${M2M_TOKEN_URI:${AUTH_SERVER_URL:${AUTH_SERVER_ISSUER_URI:http://localhost:8080}}/oauth2/token}
+      client-id: ${M2M_CLIENT_ID:}
+      client-secret: ${M2M_CLIENT_SECRET:}
+      scope: ${M2M_ROLE_SYNC_SCOPE:internal_roles:sync}
+      propietario-role-identifier: ${M2M_PROPIETARIO_ROLE_CODE:PROPIETARIO}
+      max-retries: ${M2M_MAX_RETRIES:2}
+      retry-backoff-ms: ${M2M_RETRY_BACKOFF_MS:300}
+
+

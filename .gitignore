@@ -1,0 +1,65 @@
+# ==============================================================================
+# .gitignore - ms-gotremi (Spring Boot / Maven / Java 21)
+# ==============================================================================
+
+# --- Documentacion interna / guias locales ---
+docs/
+
+# --- Maven & Compilacion ---
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+# Mantener el wrapper oficial de Maven
+!.mvn/wrapper/maven-wrapper.jar
+
+# --- IDEs y Editores ---
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+.classpath
+.project
+.settings/
+.factorypath
+.apt_generated/
+.apt_generated_tests/
+.sts4-cache
+bin/
+
+# --- Variables de entorno, perfiles locales y llaves/certificados ---
+.env
+.env.*
+application-local.yml
+application-local.properties
+application-dev.yml
+application-dev.properties
+*.pem
+*.key
+*.jks
+*.p12
+*.pfx
+
+# --- Logs, volcados JVM y archivos temporales ---
+*.log
+logs/
+*.hprof
+hs_err_pid*
+replay_pid*
+*.tmp
+*.bak
+*.swp
+*~
+
+# --- Sistema Operativo ---
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
