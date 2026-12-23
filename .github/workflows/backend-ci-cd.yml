@@ -41,10 +41,25 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     outputs:
       image_ref: ${{ steps.ref.outputs.image_ref }}
       version_label: ${{ steps.autover.outputs.version }}
       digest: ${{ steps.push.outputs.digest }}
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: gotremi_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d gotremi_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout codigo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,6 +81,10 @@ jobs:
 
       - name: Maven Verify y Pruebas Unitarias
         shell: bash
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/gotremi_db
+          SPRING_DATASOURCE_USERNAME: postgres
+          SPRING_DATASOURCE_PASSWORD: ci_test_password
         run: |
           set -Eeuo pipefail
           chmod +x ./mvnw
@@ -181,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: deploy-staging-${{ env.SERVICE_BASE }}
+      group: deploy-staging-business
       cancel-in-progress: false
     steps:
       - name: Desplegar en Staging/QA (forced-command SSH nativo)
@@ -211,7 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: deploy-${{ inputs.deploy_env }}-${{ env.SERVICE_BASE }}
+      group: deploy-${{ inputs.deploy_env }}-business
       cancel-in-progress: false
     steps:
       - name: Validar digest y ejecutar deploy/rollback via SSH nativo
