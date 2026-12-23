@@ -1,0 +1,265 @@
+name: ms-gotremi DevSecOps CI/CD
+
+on:
+  pull_request:
+    branches: [ development, main ]
+  push:
+    branches: [ development ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      deploy_env:
+        description: 'Ambiente destino (promocion o rollback)'
+        required: true
+        type: choice
+        options: [ prod, staging ]
+      image_digest:
+        description: 'Digest exacto aprobado en QA (sha256:...)'
+        required: true
+        type: string
+      version_label:
+        description: 'Etiqueta legible para auditoria (ej. v1.0.0 o rollback-20261222)'
+        required: false
+        type: string
+      stop_qa_after_prod:
+        description: 'Apagar contenedores QA despues de desplegar en PROD (libera RAM)'
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+  SERVICE_BASE: business
+
+jobs:
+  build-scan-publish:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_ref: ${{ steps.ref.outputs.image_ref }}
+      version_label: ${{ steps.autover.outputs.version }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout codigo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks Secret Scan (gratis en cuenta personal)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Java 21 LTS
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Maven Verify y Pruebas Unitarias
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          chmod +x ./mvnw
+          ./mvnw -B verify
+
+      - name: Calcular version automatica desde pom.xml
+        id: autover
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            AUTO_VER="$REF_NAME"
+          else
+            POM_VER="$(./mvnw -q -DforceStdout help:evaluate -Dexpression=project.version | tail -n 1)"
+            POM_VER="${POM_VER%-SNAPSHOT}"
+            AUTO_VER="${POM_VER}-$(date -u +%Y%m%d)-${FULL_SHA:0:7}"
+          fi
+          AUTO_VER="${AUTO_VER//[^a-zA-Z0-9._+-]/_}"
+          echo "version=${AUTO_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup QEMU (ARM64 para Oracle Ampere A1)
+        if: github.event_name == 'push'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Setup Docker Buildx
+        if: github.event_name == 'push'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login en GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadata Docker (tags de trazabilidad)
+        if: github.event_name == 'push'
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=ref,event=branch,suffix=
+            type=semver,pattern={{version}}
+
+      - name: Build ARM64 local para escaneo previo
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: ${{ env.REGISTRY }}/${{ github.repository }}:scan-tmp
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy Scan sobre imagen ARM64
+        if: github.event_name == 'push'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ github.repository }}:scan-tmp
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: false
+          severity: 'CRITICAL'
+
+      - name: Publicar imagen ARM64 en GHCR (provenance + SBOM)
+        if: github.event_name == 'push'
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      - name: Emitir digest inmutable y Job Summary
+        if: github.event_name == 'push'
+        id: ref
+        shell: bash
+        env:
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSION: ${{ steps.autover.outputs.version }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          IMAGE_REF="${IMAGE_REPO,,}@${DIGEST}"
+          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Artefacto publicado (\`ms-gotremi\`)"
+            echo "| Campo | Valor |"
+            echo "| :--- | :--- |"
+            echo "| Commit | \`${SHORT_SHA:0:7}\` |"
+            echo "| Version automatica (\`version_label\`) | \`${VERSION}\` |"
+            echo "| Digest (\`image_digest\`) | \`${DIGEST}\` |"
+            echo "| Referencia completa | \`${IMAGE_REF}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-qa:
+    needs: build-scan-publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/development' && vars.ENABLE_VPS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-staging-${{ env.SERVICE_BASE }}
+      cancel-in-progress: false
+    steps:
+      - name: Desplegar en Staging/QA (forced-command SSH nativo)
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_DEPLOY_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          SERVICE: ${{ env.SERVICE_BASE }}-dev
+          IMAGE_REF: ${{ needs.build-scan-publish.outputs.image_ref }}
+          VERSION: ${{ needs.build-scan-publish.outputs.version_label }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
+          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "deploy staging ${SERVICE} ${IMAGE_REF} ${VERSION} ${COMMIT_SHA:0:7} ${ACTOR}"
+
+  promote-or-rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-${{ inputs.deploy_env }}-${{ env.SERVICE_BASE }}
+      cancel-in-progress: false
+    steps:
+      - name: Validar digest y ejecutar deploy/rollback via SSH nativo
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_DEPLOY_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          DEPLOY_ENV: ${{ inputs.deploy_env }}
+          SERVICE_BASE: ${{ env.SERVICE_BASE }}
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
+          INPUT_DIGEST: ${{ inputs.image_digest }}
+          VERSION_LABEL: ${{ inputs.version_label }}
+          STOP_QA: ${{ inputs.stop_qa_after_prod }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -Eeuo pipefail
+          if [[ ! "$INPUT_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "ERROR: image_digest invalido (esperado sha256:<64 hex>)" >&2
+            exit 1
+          fi
+          if [[ "$DEPLOY_ENV" == "prod" ]]; then
+            SERVICE="${SERVICE_BASE}-prod"
+          else
+            SERVICE="${SERVICE_BASE}-dev"
+          fi
+          VERSION="${VERSION_LABEL:-manual-promote}"
+          IMAGE_REF="${IMAGE_REPO,,}@${INPUT_DIGEST}"
+
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
+
+          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "deploy ${DEPLOY_ENV} ${SERVICE} ${IMAGE_REF} ${VERSION} ${COMMIT_SHA:0:7} ${ACTOR}"
+
+          if [[ "$DEPLOY_ENV" == "prod" && "$STOP_QA" == "true" ]]; then
+            ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" "stop-qa"
+          fi
+
+          {
+            echo "### Despliegue / Rollback completado (\`${SERVICE}\`)"
+            echo "- **Ambiente:** \`${DEPLOY_ENV}\`"
+            echo "- **Version / Etiqueta:** \`${VERSION}\`"
+            echo "- **Digest:** \`${INPUT_DIGEST}\`"
+            echo "- **Ejecutado por:** \`${ACTOR}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
