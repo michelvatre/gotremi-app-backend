@@ -406,4 +406,54 @@ class MorosidadServiceTest {
         assertThrows(CondominioException.class, () ->
                 morosidadService.condonarRecargo(cargoId, "Condonación", tenantId, usuarioId));
     }
+
+    @Test
+    @DisplayName("Debe marcar como VENCIDO sin recargo ni notificación cuando MONTO_FIJO es 0.00 aunque haya superado los días de gracia")
+    void testCargoVencidoConMontoFijoCeroPasaAVencidoSinNotificacion() {
+        LocalDate hoy = LocalDate.now();
+        LocalDate vencimiento = hoy.minusDays(15); // Superó los 8 días de gracia
+
+        CargoCasaEntity cargoPendiente = CargoCasaEntity.builder()
+                .id(UUID.randomUUID())
+                .tenantId(tenantId)
+                .casa(casaEntity)
+                .tipoCargo(TipoCargo.MTTO)
+                .montoOriginal(new BigDecimal("500.00"))
+                .montoDescuento(BigDecimal.ZERO)
+                .montoRecargo(BigDecimal.ZERO)
+                .montoTotal(new BigDecimal("500.00"))
+                .montoPagado(BigDecimal.ZERO)
+                .montoPendiente(new BigDecimal("500.00"))
+                .fechaVencimiento(vencimiento)
+                .estatus(EstatusCargo.PENDIENTE)
+                .build();
+
+        ReglaMorosidadEntity reglaGlobalCero = ReglaMorosidadEntity.builder()
+                .id(UUID.randomUUID())
+                .tenantId(tenantId)
+                .casa(null)
+                .porcentajeRecargoMensual(new BigDecimal("3.00"))
+                .montoFijoRecargo(new BigDecimal("0.00"))
+                .diasGracia(8)
+                .tipoCalculo("MONTO_FIJO")
+                .aplicaRecargoAutomatico(true)
+                .activo(true)
+                .build();
+
+        when(cargoCasaRepository.findCargosVencidosParaMorosidad(eq(tenantId), anyList(), eq(hoy)))
+                .thenReturn(List.of(cargoPendiente));
+        when(reglaMorosidadRepository.findReglaPorCasa(tenantId, casaEntity.getId())).thenReturn(Optional.empty());
+        when(reglaMorosidadRepository.findReglaGlobalTenant(tenantId)).thenReturn(Optional.of(reglaGlobalCero));
+
+        int aplicados = morosidadService.aplicarRecargosMorosidad(tenantId, usuarioId);
+
+        assertEquals(0, aplicados);
+        assertEquals(0, cargoPendiente.getMontoRecargo().compareTo(BigDecimal.ZERO));
+        assertEquals(new BigDecimal("500.00"), cargoPendiente.getMontoTotal());
+        assertEquals(new BigDecimal("500.00"), cargoPendiente.getMontoPendiente());
+        assertEquals(EstatusCargo.VENCIDO, cargoPendiente.getEstatus());
+        verify(cargoCasaRepository, times(1)).save(cargoPendiente);
+        verifyNoInteractions(notificationService);
+        verifyNoInteractions(usuarioCasaRepository);
+    }
 }

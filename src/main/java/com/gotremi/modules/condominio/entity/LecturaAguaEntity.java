@@ -1,6 +1,7 @@
 package com.gotremi.modules.condominio.entity;
 
 import com.gotremi.modules.condominio.enums.EstatusLecturaAgua;
+import com.gotremi.modules.condominio.enums.ModoCalculoTarifaAgua;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -85,6 +86,23 @@ public class LecturaAguaEntity {
     @Builder.Default
     private BigDecimal cuotaFija = BigDecimal.ZERO;
 
+    @Column(name = "cuota_alcantarillado", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal cuotaAlcantarillado = BigDecimal.ZERO;
+
+    @Column(name = "cuota_saneamiento", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal cuotaSaneamiento = BigDecimal.ZERO;
+
+    @Column(name = "cuota_mantenimiento_red", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal cuotaMantenimientoRed = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "modo_calculo_aplicado", nullable = false, length = 30)
+    @Builder.Default
+    private ModoCalculoTarifaAgua modoCalculoAplicado = ModoCalculoTarifaAgua.ESCALONADO;
+
     @Column(name = "monto_total", nullable = false, precision = 12, scale = 2)
     private BigDecimal montoTotal;
 
@@ -95,6 +113,10 @@ public class LecturaAguaEntity {
     @Column(name = "estatus", nullable = false, length = 30)
     @Builder.Default
     private EstatusLecturaAgua estatus = EstatusLecturaAgua.BORRADOR;
+
+    @Column(name = "es_historico", nullable = false)
+    @Builder.Default
+    private Boolean esHistorico = false;
 
     @Column(name = "fecha_aprobacion")
     private OffsetDateTime fechaAprobacion;
@@ -128,6 +150,21 @@ public class LecturaAguaEntity {
         }
         if (this.cuotaFija == null) {
             this.cuotaFija = BigDecimal.ZERO;
+        }
+        if (this.cuotaAlcantarillado == null) {
+            this.cuotaAlcantarillado = BigDecimal.ZERO;
+        }
+        if (this.cuotaSaneamiento == null) {
+            this.cuotaSaneamiento = BigDecimal.ZERO;
+        }
+        if (this.cuotaMantenimientoRed == null) {
+            this.cuotaMantenimientoRed = BigDecimal.ZERO;
+        }
+        if (this.modoCalculoAplicado == null) {
+            this.modoCalculoAplicado = ModoCalculoTarifaAgua.ESCALONADO;
+        }
+        if (this.esHistorico == null) {
+            this.esHistorico = false;
         }
     }
 

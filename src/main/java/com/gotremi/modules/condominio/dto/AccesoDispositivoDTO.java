@@ -28,6 +28,8 @@ public class AccesoDispositivoDTO {
     @NotNull(message = "El tipo de dispositivo es obligatorio")
     private TipoDispositivoAcceso tipoDispositivo;
 
+    private UUID conceptoId;
+
     @NotBlank(message = "El número de serie o código RFID es obligatorio")
     @Size(max = 100, message = "El número de serie no debe exceder 100 caracteres")
     private String numeroSerieCodigo;
@@ -40,6 +42,9 @@ public class AccesoDispositivoDTO {
 
     private LocalDate fechaEmision;
     private OffsetDateTime createdAt;
+
+    @Builder.Default
+    private Boolean descontarInventario = true;
 
     public static AccesoDispositivoDTO fromEntity(com.gotremi.modules.condominio.entity.AccesoDispositivoEntity entity) {
         if (entity == null) return null;

@@ -4,9 +4,12 @@ import com.gotremi.core.response.ApiResponse;
 import com.gotremi.core.response.ErrorNotificationResponse;
 import com.gotremi.core.storage.dto.FileResponseDTO;
 import com.gotremi.core.storage.dto.FileUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadResponseDTO;
 import com.gotremi.core.storage.dto.PresignedUrlResponseDTO;
 import com.gotremi.core.storage.exception.FileErrorCode;
 import com.gotremi.core.storage.service.FileStorageService;
+import com.gotremi.modules.condominio.util.TenantSecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -15,6 +18,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -29,6 +33,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -70,6 +75,54 @@ public class FileStorageController {
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.created(response, FileErrorCode.SUCCESS_UPLOAD.getCodError(),
                         FileErrorCode.SUCCESS_UPLOAD.getDefaultMessage()));
+    }
+
+    @PostMapping(value = "/upload/presign", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Iniciar carga directa a R2 (Presigned PUT URL)", description = "Valida metadatos, crea el registro en estado PENDING y devuelve una URL prefirmada PUT temporal para subir el binario directo desde el navegador a Cloudflare R2.", security = @SecurityRequirement(name = "BearerAuth"))
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "URL prefirmada generada exitosamente"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Categoría, MIME o tamaño inválidos", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<PresignedUploadResponseDTO>> initPresignedUpload(
+            @Valid @RequestBody PresignedUploadRequestDTO requestDTO,
+            @Parameter(description = "Identificador de cliente / tenant (opcional, si no se envía se toma del token)") @RequestHeader(value = "x-client-id", required = false) String xClientId,
+            Authentication authentication,
+            HttpServletRequest request) {
+
+        String usuarioId = extractUserId(authentication);
+        String tenantId = extractTenantId(xClientId, authentication, request);
+        String clientIp = extractClientIp(request);
+
+        PresignedUploadResponseDTO response = fileStorageService.initPresignedUpload(requestDTO, usuarioId, tenantId, clientIp);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(ApiResponse.created(response, FileErrorCode.SUCCESS_PRESIGN_UPLOAD.getCodError(),
+                        FileErrorCode.SUCCESS_PRESIGN_UPLOAD.getDefaultMessage()));
+    }
+
+    @PostMapping("/{id}/confirm")
+    @Operation(summary = "Confirmar carga directa en R2", description = "Verifica mediante HeadObject y lectura parcial (8 KB) de Magic Bytes que el archivo subido directamente a R2 sea íntegro y legítimo, y lo activa en BD.", security = @SecurityRequirement(name = "BearerAuth"))
+    @ApiResponses({
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Archivo confirmado y activado exitosamente"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Archivo no encontrado en R2 o firma binaria inválida", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Acceso denegado", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class))),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "410", description = "Sesión de carga expirada", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<FileResponseDTO>> confirmPresignedUpload(
+            @PathVariable("id") UUID id,
+            @RequestHeader(value = "x-client-id", required = false) String xClientId,
+            Authentication authentication,
+            HttpServletRequest request) {
+
+        String usuarioId = extractUserId(authentication);
+        String tenantId = extractTenantId(xClientId, authentication, request);
+        String clientIp = extractClientIp(request);
+
+        FileResponseDTO response = fileStorageService.confirmPresignedUpload(id, usuarioId, tenantId, clientIp);
+
+        return ResponseEntity.ok(ApiResponse.success(response, FileErrorCode.SUCCESS_CONFIRM_UPLOAD.getCodError(),
+                FileErrorCode.SUCCESS_CONFIRM_UPLOAD.getDefaultMessage()));
     }
 
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -174,35 +227,7 @@ public class FileStorageController {
     }
 
     private String extractTenantId(String headerClientId, Authentication authentication, HttpServletRequest request) {
-        // 1. Prioridad: Header x-client-id
-        if (headerClientId != null && !headerClientId.isBlank()) {
-            return headerClientId.trim();
-        }
-        if (request != null) {
-            String xClientId = request.getHeader("x-client-id");
-            if (xClientId != null && !xClientId.isBlank()) {
-                return xClientId.trim();
-            }
-        }
-
-        // 2. Prioridad: Claim client_id del token JWT
-        if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
-            String clientId = jwt.getClaimAsString("client_id");
-            if (clientId != null && !clientId.isBlank()) {
-                return clientId.trim();
-            }
-            String tenantId = jwt.getClaimAsString("tenant_id");
-            if (tenantId != null && !tenantId.isBlank()) {
-                return tenantId.trim();
-            }
-            String tenant = jwt.getClaimAsString("tenant");
-            if (tenant != null && !tenant.isBlank()) {
-                return tenant.trim();
-            }
-        }
-
-        // 3. Fallback
-        return "client-default";
+        return TenantSecurityUtils.extractTenantId(headerClientId, authentication, request);
     }
 
     private String extractClientIp(HttpServletRequest request) {

@@ -39,13 +39,28 @@ public interface CasaRepository extends JpaRepository<CasaEntity, UUID> {
             Pageable pageable
     );
 
+    @Query("""
+        SELECT c FROM CasaEntity c
+        WHERE c.tenantId = :tenantId
+          AND c.estatus = com.gotremi.modules.condominio.enums.EstatusCasa.ACTIVA
+          AND c.esAreaComun = false
+          AND (CAST(:filtroTexto AS String) IS NULL
+               OR LOWER(c.numeroIdentificador) LIKE LOWER(CONCAT('%', CAST(:filtroTexto AS String), '%'))
+               OR LOWER(c.calleManzana) LIKE LOWER(CONCAT('%', CAST(:filtroTexto AS String), '%')))
+    """)
+    Page<CasaEntity> findResidencialesDisponibles(
+            @Param("tenantId") String tenantId,
+            @Param("filtroTexto") String filtroTexto,
+            Pageable pageable
+    );
+
     long countByTenantIdAndEstatus(String tenantId, EstatusCasa estatus);
 
     java.util.List<CasaEntity> findByTenantIdAndEstatus(String tenantId, EstatusCasa estatus);
 
     java.util.List<CasaEntity> findByTenantIdAndEstatusOrderByNumeroIdentificadorAsc(String tenantId, EstatusCasa estatus);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Modifying(clearAutomatically = false, flushAutomatically = true)
     @Query(value = """
         UPDATE condominio.casas ca
         SET total_adeudo = COALESCE((
@@ -66,7 +81,7 @@ public interface CasaRepository extends JpaRepository<CasaEntity, UUID> {
     """, nativeQuery = true)
     int reconciliarTotalAdeudoGlobal();
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Modifying(clearAutomatically = false, flushAutomatically = true)
     @Query(value = """
         UPDATE condominio.casas ca
         SET total_adeudo = COALESCE((

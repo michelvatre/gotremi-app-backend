@@ -59,6 +59,9 @@ public class CatalogoConceptoServiceImpl implements CatalogoConceptoService {
                 .diaCorteSugerido(requestDTO.diaCorteSugerido())
                 .diasParaVencimiento(requestDTO.diasParaVencimiento() != null ? requestDTO.diasParaVencimiento() : 10)
                 .permiteSolicitudResidente(requestDTO.permiteSolicitudResidente() != null ? requestDTO.permiteSolicitudResidente() : false)
+                .requiereInventario(requestDTO.requiereInventario() != null
+                        ? requestDTO.requiereInventario()
+                        : requestDTO.tipoCargo() == TipoCargo.SOLICITUD_TAG)
                 .iconoUrl(requestDTO.iconoUrl())
                 .activo(requestDTO.activo() != null ? requestDTO.activo() : true)
                 .createdBy(usuarioEjecutor)
@@ -102,6 +105,9 @@ public class CatalogoConceptoServiceImpl implements CatalogoConceptoService {
         entity.setDiaCorteSugerido(requestDTO.diaCorteSugerido());
         entity.setDiasParaVencimiento(requestDTO.diasParaVencimiento() != null ? requestDTO.diasParaVencimiento() : 10);
         entity.setPermiteSolicitudResidente(requestDTO.permiteSolicitudResidente() != null ? requestDTO.permiteSolicitudResidente() : false);
+        if (requestDTO.requiereInventario() != null) {
+            entity.setRequiereInventario(requestDTO.requiereInventario());
+        }
         entity.setIconoUrl(requestDTO.iconoUrl());
         if (requestDTO.activo() != null) {
             entity.setActivo(requestDTO.activo());

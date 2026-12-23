@@ -41,6 +41,9 @@ public class SolicitudDispositivoEntity {
     @Column(name = "tipo_dispositivo", nullable = false, length = 30)
     private TipoDispositivoAcceso tipoDispositivo;
 
+    @Column(name = "concepto_id")
+    private UUID conceptoId;
+
     @Column(name = "cantidad", nullable = false)
     @Builder.Default
     private Integer cantidad = 1;

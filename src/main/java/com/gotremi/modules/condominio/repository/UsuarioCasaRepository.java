@@ -217,6 +217,18 @@ public interface UsuarioCasaRepository extends JpaRepository<UsuarioCasaEntity, 
     );
 
     @Query("""
+        SELECT DISTINCT uc.casa.id FROM UsuarioCasaEntity uc
+        WHERE uc.tenantId = :tenantId
+          AND uc.usuarioId = :usuarioId
+          AND uc.estatusAprobacion IN :estatuses
+    """)
+    List<UUID> findCasaIdsAprobadasByTenantIdAndUsuarioId(
+            @Param("tenantId") String tenantId,
+            @Param("usuarioId") UUID usuarioId,
+            @Param("estatuses") Collection<EstatusAprobacion> estatuses
+    );
+
+    @Query("""
         SELECT COUNT(uc.id) FROM UsuarioCasaEntity uc
         WHERE uc.tenantId = :tenantId
           AND uc.usuarioId = :usuarioId

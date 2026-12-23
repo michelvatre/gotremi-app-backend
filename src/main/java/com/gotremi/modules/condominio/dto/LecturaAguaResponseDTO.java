@@ -1,6 +1,7 @@
 package com.gotremi.modules.condominio.dto;
 
 import com.gotremi.modules.condominio.enums.EstatusLecturaAgua;
+import com.gotremi.modules.condominio.enums.ModoCalculoTarifaAgua;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -34,11 +35,22 @@ public class LecturaAguaResponseDTO {
     private BigDecimal consumoM3;
     private BigDecimal subtotalConsumo;
     private BigDecimal cuotaFija;
+    private BigDecimal cuotaAlcantarillado;
+    private BigDecimal cuotaSaneamiento;
+    private BigDecimal cuotaMantenimientoRed;
     private BigDecimal montoTotal;
+    private ModoCalculoTarifaAgua modoCalculoAplicado;
     private String fotoMedidorUrl;
+    private String fotoReciboOficialUrl;
+    private String fotoMacroMedidorUrl;
     private EstatusLecturaAgua estatus;
     private OffsetDateTime fechaAprobacion;
     private UUID aprobadoPor;
     private UUID cargoCasaId;
+    private Boolean esAreaComun;
+    private Boolean esHistorico;
+    private Boolean cargoPagado;
+    private Boolean puedeEditar;
+    private Boolean puedeEliminar;
     private OffsetDateTime createdAt;
 }

@@ -1,5 +1,6 @@
 package com.gotremi.modules.condominio.util;
 
+import com.gotremi.core.security.AdminAuthorityEvaluator;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.exception.CondominioException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,32 +16,51 @@ import java.util.UUID;
 public class TenantSecurityUtils {
 
     public static String extractTenantId(String headerClientId, Authentication authentication, HttpServletRequest request) {
+        String headerTenant = null;
         if (headerClientId != null && !headerClientId.isBlank()) {
-            return headerClientId.trim();
-        }
-        if (request != null) {
+            headerTenant = headerClientId.trim();
+        } else if (request != null) {
             String xClientId = request.getHeader("x-client-id");
             if (xClientId != null && !xClientId.isBlank()) {
-                return xClientId.trim();
+                headerTenant = xClientId.trim();
             }
         }
 
         if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
-            String clientId = jwt.getClaimAsString("client_id");
-            if (clientId != null && !clientId.isBlank()) {
-                return clientId.trim();
+            String jwtTenant = extractJwtTenantClaim(jwt);
+            if (jwtTenant == null || jwtTenant.isBlank()) {
+                log.warn("Bloqueo de seguridad: el JWT autenticado no contiene claim client_id/tenant_id.");
+                throw new CondominioException(
+                        CondominioErrorCode.ERR_GENR_TENANT_ACCESS_DENIED,
+                        "El token JWT no contiene el identificador de tenant (client_id).");
             }
-            String tenantId = jwt.getClaimAsString("tenant_id");
-            if (tenantId != null && !tenantId.isBlank()) {
-                return tenantId.trim();
+            if (headerTenant != null && !jwtTenant.equals(headerTenant)) {
+                log.warn("Bloqueo anti-spoofing: x-client-id '{}' no coincide con tenant '{}' del JWT.",
+                        headerTenant, jwtTenant);
+                throw new CondominioException(
+                        CondominioErrorCode.ERR_GENR_TENANT_ACCESS_DENIED,
+                        "El header x-client-id no coincide con el tenant autorizado en el token JWT.");
             }
-            String tenant = jwt.getClaimAsString("tenant");
-            if (tenant != null && !tenant.isBlank()) {
-                return tenant.trim();
-            }
+            return jwtTenant;
         }
 
-        return "client-default";
+        return headerTenant != null ? headerTenant : "client-default";
+    }
+
+    private static String extractJwtTenantClaim(Jwt jwt) {
+        String clientId = jwt.getClaimAsString("client_id");
+        if (clientId != null && !clientId.isBlank()) {
+            return clientId.trim();
+        }
+        String tenantId = jwt.getClaimAsString("tenant_id");
+        if (tenantId != null && !tenantId.isBlank()) {
+            return tenantId.trim();
+        }
+        String tenant = jwt.getClaimAsString("tenant");
+        if (tenant != null && !tenant.isBlank()) {
+            return tenant.trim();
+        }
+        return null;
     }
 
     public static UUID extractUserId(Authentication authentication) {
@@ -112,18 +132,6 @@ public class TenantSecurityUtils {
      * sobre el condominio, diferenciándolo de un residente con rol PROPIETARIO.
      */
     public static boolean isCondominioAdmin(Authentication authentication) {
-        if (authentication == null) {
-            return false;
-        }
-        return hasRole(authentication, "ADMIN")
-                || hasRole(authentication, "SUPER_ADMIN")
-                || hasAnyAuthority(
-                        authentication,
-                        "admin_casa:create",
-                        "admin_casa:update",
-                        "admin_casa:delete",
-                        "admin_solicitud_residente:delete",
-                        "usuarios_roles:assign"
-                );
+        return AdminAuthorityEvaluator.isAdmin(authentication);
     }
 }

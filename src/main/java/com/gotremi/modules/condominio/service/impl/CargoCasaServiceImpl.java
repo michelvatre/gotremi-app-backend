@@ -30,11 +30,17 @@ import com.gotremi.modules.condominio.entity.CatalogoConceptoEntity;
 import com.gotremi.modules.condominio.repository.CargoCasaRepository;
 import com.gotremi.modules.condominio.repository.CasaRepository;
 import com.gotremi.modules.condominio.repository.CatalogoConceptoRepository;
+import com.gotremi.modules.condominio.repository.ConstanciaNoAdeudoConfigRepository;
+import com.gotremi.modules.condominio.repository.ConstanciaNoAdeudoRepository;
+import com.gotremi.modules.condominio.repository.MultaRepository;
 import com.gotremi.modules.condominio.repository.PagoDetalleCargoRepository;
 import com.gotremi.modules.condominio.repository.PagoRepository;
+import com.gotremi.modules.condominio.repository.ReservaAmenidadRepository;
 import com.gotremi.modules.condominio.repository.SaldoCasaMovimientoRepository;
+import com.gotremi.modules.condominio.repository.SolicitudDispositivoRepository;
 import com.gotremi.modules.condominio.repository.UsuarioCasaRepository;
 import com.gotremi.modules.condominio.service.CargoCasaService;
+import com.gotremi.modules.condominio.service.InventarioDispositivoService;
 import com.gotremi.modules.condominio.service.MorosidadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +80,12 @@ public class CargoCasaServiceImpl implements CargoCasaService {
     private final MorosidadService morosidadService;
     private final PagoRepository pagoRepository;
     private final PagoDetalleCargoRepository pagoDetalleCargoRepository;
+    private final MultaRepository multaRepository;
+    private final SolicitudDispositivoRepository solicitudDispositivoRepository;
+    private final InventarioDispositivoService inventarioDispositivoService;
+    private final ReservaAmenidadRepository reservaAmenidadRepository;
+    private final ConstanciaNoAdeudoRepository constanciaNoAdeudoRepository;
+    private final ConstanciaNoAdeudoConfigRepository constanciaNoAdeudoConfigRepository;
 
     private static final List<EstatusCargo> ESTATUS_PENDIENTES = List.of(
             EstatusCargo.PENDIENTE,
@@ -172,6 +184,10 @@ public class CargoCasaServiceImpl implements CargoCasaService {
             fechaVencimientoEfectiva = requestDTO.fechaVencimiento();
         }
 
+        if (tipoCargoEfectivo == TipoCargo.MULTA && requestDTO.idReferencia() == null) {
+            throw new CondominioException(CondominioErrorCode.ERR_CARGO_MULTA_REQUIERE_MODULO_MULTAS);
+        }
+
         if (montoOriginalEfectivo == null || montoOriginalEfectivo.compareTo(BigDecimal.ZERO) <= 0) {
             throw new CondominioException(CondominioErrorCode.ERR_CARGO_MONTO_INVALIDO);
         }
@@ -229,6 +245,11 @@ public class CargoCasaServiceImpl implements CargoCasaService {
 
                 CargoCasaEntity savedCargo = cargoCasaRepository.save(cargo);
                 CargoCasaEntity cargoEfectivo = savedCargo != null ? savedCargo : cargo;
+                MultaServiceImpl.sincronizarMultaPagadaSiAplica(multaRepository, cargoEfectivo, usuarioEjecutor);
+                AccesoDispositivoServiceImpl.sincronizarSolicitudPagadaSiAplica(solicitudDispositivoRepository, notificationService, cargoEfectivo, usuarioEjecutor);
+                AmenidadServiceImpl.sincronizarReservaPagadaSiAplica(reservaAmenidadRepository, notificationService, cargoEfectivo, usuarioEjecutor);
+                ConstanciaNoAdeudoServiceImpl.sincronizarConstanciaPagadaSiAplica(
+                        constanciaNoAdeudoRepository, constanciaNoAdeudoConfigRepository, notificationService, cargoEfectivo, usuarioEjecutor);
                 UUID pagoId = registrarPagoConSaldoAFavor(casa, cargoEfectivo, montoTotal, now, usuarioEjecutor);
 
                 SaldoCasaMovimientoEntity mov = SaldoCasaMovimientoEntity.builder()
@@ -411,6 +432,11 @@ public class CargoCasaServiceImpl implements CargoCasaService {
 
         log.debug("Paso 3/4 - Guardando cargo modificado y actualizando saldo de la casa.");
         CargoCasaEntity saved = cargoCasaRepository.save(cargo);
+        MultaServiceImpl.sincronizarMultaPagadaSiAplica(multaRepository, saved, usuarioEjecutor);
+        AccesoDispositivoServiceImpl.sincronizarSolicitudPagadaSiAplica(solicitudDispositivoRepository, notificationService, saved, usuarioEjecutor);
+        AmenidadServiceImpl.sincronizarReservaPagadaSiAplica(reservaAmenidadRepository, notificationService, saved, usuarioEjecutor);
+        ConstanciaNoAdeudoServiceImpl.sincronizarConstanciaPagadaSiAplica(
+                constanciaNoAdeudoRepository, constanciaNoAdeudoConfigRepository, notificationService, saved, usuarioEjecutor);
         actualizarTotalAdeudoCasa(cargo.getCasa());
 
         BigDecimal recargoPrevioMora = saved.getMontoRecargo() != null ? saved.getMontoRecargo() : BigDecimal.ZERO;
@@ -524,6 +550,11 @@ public class CargoCasaServiceImpl implements CargoCasaService {
         List<CargoCasaEntity> nuevosCargos = new ArrayList<>();
 
         for (CasaEntity casa : casasActivas) {
+            if (Boolean.TRUE.equals(casa.getEsAreaComun())) {
+                log.debug("Omitiendo unidad de área común '{}' (id={}) en emisión masiva de cargos.",
+                        casa.getNumeroIdentificador(), casa.getId());
+                continue;
+            }
             boolean yaExiste = cargoCasaRepository
                     .existsByTenantIdAndCasaIdAndTipoCargoAndPeriodoAnioAndPeriodoMesAndEstatusNot(
                             tenantId,
@@ -711,6 +742,13 @@ public class CargoCasaServiceImpl implements CargoCasaService {
         }
 
         cargoCasaRepository.save(cargo);
+        AccesoDispositivoServiceImpl.sincronizarSolicitudCanceladaSiAplica(
+                solicitudDispositivoRepository, notificationService, inventarioDispositivoService,
+                cargo, usuarioEjecutor, motivo);
+        AmenidadServiceImpl.sincronizarReservaCanceladaSiAplica(
+                reservaAmenidadRepository, notificationService, cargo, usuarioEjecutor, motivo);
+        ConstanciaNoAdeudoServiceImpl.sincronizarConstanciaCanceladaSiAplica(
+                constanciaNoAdeudoRepository, notificationService, cargo, usuarioEjecutor, motivo);
 
         actualizarTotalAdeudoCasa(cargo.getCasa());
         notificarCancelacionCargo(cargo, tenantId, motivo, montoReintegrado);

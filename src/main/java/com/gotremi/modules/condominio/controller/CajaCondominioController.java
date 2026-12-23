@@ -5,6 +5,8 @@ import com.gotremi.core.response.ErrorNotificationResponse;
 import com.gotremi.modules.condominio.dto.MovimientoCajaRequestDTO;
 import com.gotremi.modules.condominio.dto.MovimientoCajaResponseDTO;
 import com.gotremi.modules.condominio.dto.ResumenFinancieroCajaDTO;
+import com.gotremi.modules.condominio.dto.TraspasoCajaRequestDTO;
+import com.gotremi.modules.condominio.enums.FondoCaja;
 import com.gotremi.modules.condominio.enums.TipoMovimientoCaja;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.service.CajaCondominioService;
@@ -31,6 +33,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 @Slf4j
@@ -42,6 +45,7 @@ public class CajaCondominioController {
 
     public static final String FIELD_CREATED_AT = "createdAt";
     public static final String FIELD_FECHA_MOVIMIENTO = "fechaMovimiento";
+    public static final String FIELD_MONTO = "monto";
 
     private final CajaCondominioService cajaService;
 
@@ -66,6 +70,25 @@ public class CajaCondominioController {
                 response,
                 CondominioErrorCode.SUCCESS_CAJA.getCodError(),
                 CondominioErrorCode.SUCCESS_CAJA.getDefaultMessage()));
+    }
+
+    @PostMapping("/traspasos")
+    @PreAuthorize("hasAuthority('caja_movimientos:create')")
+    @Operation(summary = "Registrar traspaso interno entre BANCO y CAJA_CHICA", description = "Genera dos asientos enlazados (esTraspaso=true) para mover dinero entre banco y efectivo sin alterar el saldo global ni inflar los reportes de ingresos/egresos.", security = @SecurityRequirement(name = "BearerAuth"))
+    public ResponseEntity<ApiResponse<List<MovimientoCajaResponseDTO>>> registrarTraspaso(
+            @Valid @RequestBody TraspasoCajaRequestDTO requestDTO,
+            @Parameter(description = "Tenant ID") @RequestHeader(value = "x-client-id", required = false) String xClientId,
+            Authentication authentication,
+            HttpServletRequest request) {
+        String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
+        UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+
+        List<MovimientoCajaResponseDTO> response = cajaService.registrarTraspaso(requestDTO, tenantId, usuarioId);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(
+                response,
+                CondominioErrorCode.SUCCESS_CAJA.getCodError(),
+                "Traspaso entre fondos registrado exitosamente."));
     }
 
     @PutMapping("/movimientos/{id}")
@@ -130,12 +153,14 @@ public class CajaCondominioController {
 
     @GetMapping("/movimientos")
     @PreAuthorize("hasAuthority('caja_movimientos:read')")
-    @Operation(summary = "Listar movimientos de caja con filtros y paginación", description = "Consulta ingresos y egresos del condominio filtrando por tipo, categoría o rango de fechas.", security = @SecurityRequirement(name = "BearerAuth"))
+    @Operation(summary = "Listar movimientos de caja con filtros, búsqueda libre y paginación", description = "Consulta ingresos y egresos del condominio filtrando por tipo, categoría, rango de fechas o texto libre (concepto, categoría, proveedor o folio de factura), con ordenamiento por fechaMovimiento, createdAt o monto.", security = @SecurityRequirement(name = "BearerAuth"))
     public ResponseEntity<ApiResponse<Page<MovimientoCajaResponseDTO>>> listarMovimientos(
             @RequestParam(name = "tipo", required = false) TipoMovimientoCaja tipo,
+            @RequestParam(name = "fondo", required = false) FondoCaja fondo,
             @RequestParam(name = "categoria", required = false) String categoria,
             @RequestParam(name = "fechaInicio", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaInicio,
             @RequestParam(name = "fechaFin", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaFin,
+            @RequestParam(name = "search", required = false) String search,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
             @RequestParam(name = "sortBy", defaultValue = FIELD_FECHA_MOVIMIENTO) String sortBy,
@@ -146,10 +171,12 @@ public class CajaCondominioController {
         String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
 
         Sort.Direction dir = "ASC".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        String validSort = (FIELD_CREATED_AT.equals(sortBy) || FIELD_FECHA_MOVIMIENTO.equals(sortBy)) ? sortBy : FIELD_FECHA_MOVIMIENTO;
+        String validSort = (FIELD_CREATED_AT.equals(sortBy) || FIELD_FECHA_MOVIMIENTO.equals(sortBy) || FIELD_MONTO.equals(sortBy))
+                ? sortBy
+                : FIELD_FECHA_MOVIMIENTO;
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(dir, validSort));
 
-        Page<MovimientoCajaResponseDTO> response = cajaService.listarMovimientos(tipo, categoria, fechaInicio, fechaFin, tenantId, pageable);
+        Page<MovimientoCajaResponseDTO> response = cajaService.listarMovimientos(tipo, fondo, categoria, fechaInicio, fechaFin, search, tenantId, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(
                 response,

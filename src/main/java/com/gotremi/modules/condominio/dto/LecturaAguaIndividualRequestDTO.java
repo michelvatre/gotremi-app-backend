@@ -30,7 +30,6 @@ public class LecturaAguaIndividualRequestDTO {
     @NotNull(message = "La fecha de toma de lectura es obligatoria")
     private LocalDate fechaLectura;
 
-    @NotNull(message = "La lectura anterior en m3 es obligatoria")
     @DecimalMin(value = "0.00", message = "La lectura anterior no puede ser negativa")
     @Digits(integer = 8, fraction = 2, message = "Máximo 2 decimales para la lectura")
     private BigDecimal lecturaAnteriorM3;

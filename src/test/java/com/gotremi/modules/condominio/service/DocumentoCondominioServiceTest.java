@@ -1,8 +1,13 @@
 package com.gotremi.modules.condominio.service;
 
+import com.gotremi.core.notification.dto.NotificationRequestDTO;
+import com.gotremi.core.notification.dto.TipoNotificacion;
+import com.gotremi.core.notification.service.NotificationService;
+import com.gotremi.core.storage.dto.FileDownloadDTO;
 import com.gotremi.core.storage.service.FileStorageService;
 import com.gotremi.modules.condominio.dto.DocumentoCondominioDTO;
 import com.gotremi.modules.condominio.entity.DocumentoCondominioEntity;
+import com.gotremi.modules.condominio.enums.CodigoEventoNotificacion;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.exception.CondominioException;
 import com.gotremi.modules.condominio.repository.DocumentoCondominioRepository;
@@ -11,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -18,6 +24,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.time.LocalDate;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,6 +34,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.mockito.ArgumentMatchers;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -39,6 +49,9 @@ class DocumentoCondominioServiceTest {
 
     @Mock
     private FileStorageService fileStorageService;
+
+    @Mock
+    private NotificationService notificationService;
 
     @InjectMocks
     private DocumentoCondominioServiceImpl documentoService;
@@ -106,7 +119,7 @@ class DocumentoCondominioServiceTest {
 
         when(documentoRepository.findByTenantIdAndId(tenantId, documentoId))
                 .thenReturn(Optional.of(existingDocumento));
-        when(documentoRepository.save(any(DocumentoCondominioEntity.class)))
+        when(documentoRepository.saveAndFlush(any(DocumentoCondominioEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         DocumentoCondominioDTO result = documentoService.actualizarDocumento(documentoId, updateDto, tenantId, usuarioId);
@@ -138,7 +151,7 @@ class DocumentoCondominioServiceTest {
 
         when(documentoRepository.findByTenantIdAndId(tenantId, documentoId))
                 .thenReturn(Optional.of(existingDocumento));
-        when(documentoRepository.save(any(DocumentoCondominioEntity.class)))
+        when(documentoRepository.saveAndFlush(any(DocumentoCondominioEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
 
         DocumentoCondominioDTO result = documentoService.actualizarDocumento(documentoId, updateDto, tenantId, usuarioId);
@@ -196,7 +209,7 @@ class DocumentoCondominioServiceTest {
                 documentoService.eliminarDocumento(nonExistingId, tenantId, usuarioId));
 
         assertEquals(CondominioErrorCode.ERR_DOCS_NOT_FOUND.getCodError(), ex.getCodError());
-        verify(documentoRepository, never()).delete(any());
+        verify(documentoRepository, never()).delete(any(DocumentoCondominioEntity.class));
         verify(fileStorageService, never()).deleteFileByUrl(anyString(), anyBoolean(), anyString(), anyString(), anyString());
     }
 
@@ -218,5 +231,123 @@ class DocumentoCondominioServiceTest {
         Page<DocumentoCondominioDTO> todos = documentoService.listarDocumentos(tenantId, false, pageable);
         assertNotNull(todos);
         assertEquals(1, todos.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("Seguridad: bloquea a residente consultar o descargar documento interno (esPublicoResidentes=false)")
+    void shouldThrowWhenResidenteAccedeADocumentoInterno() {
+        existingDocumento.setEsPublicoResidentes(false);
+        when(documentoRepository.findByTenantIdAndId(tenantId, documentoId))
+                .thenReturn(Optional.of(existingDocumento));
+
+        CondominioException exDetalle = assertThrows(CondominioException.class,
+                () -> documentoService.obtenerDocumentoPorId(documentoId, tenantId, false));
+        assertEquals(CondominioErrorCode.ERR_DOCS_NO_AUTORIZADO, exDetalle.getErrorCode());
+
+        CondominioException exDescarga = assertThrows(CondominioException.class,
+                () -> documentoService.descargarDocumento(documentoId, tenantId, usuarioId, false, "10.0.0.5"));
+        assertEquals(CondominioErrorCode.ERR_DOCS_NO_AUTORIZADO, exDescarga.getErrorCode());
+        verify(fileStorageService, never()).downloadFileByReference(anyString(), anyString(), anyString(), anyString());
+
+        // Admin sí puede consultar y descargar el documento interno
+        FileDownloadDTO mockFile = new FileDownloadDTO(new byte[]{1, 2, 3}, "application/pdf", "interno.pdf", 3);
+        when(fileStorageService.downloadFileByReference(
+                existingDocumento.getArchivoUrl(), tenantId, usuarioId.toString(), "10.0.0.5"))
+                .thenReturn(mockFile);
+
+        DocumentoCondominioDTO adminView = documentoService.obtenerDocumentoPorId(documentoId, tenantId, true);
+        assertFalse(adminView.getEsPublicoResidentes());
+        FileDownloadDTO adminFile = documentoService.descargarDocumento(documentoId, tenantId, usuarioId, true, "10.0.0.5");
+        assertEquals("interno.pdf", adminFile.filename());
+    }
+
+    @Test
+    @DisplayName("Seguridad: rechaza URLs peligrosas o esquemas no permitidos en archivoUrl")
+    void shouldRejectDangerousOrInvalidArchivoUrl() {
+        DocumentoCondominioDTO xssDto = DocumentoCondominioDTO.builder()
+                .titulo("Doc XSS")
+                .categoria("COMUNICADOS")
+                .archivoUrl("javascript:alert(1)")
+                .build();
+
+        CondominioException exXss = assertThrows(CondominioException.class,
+                () -> documentoService.publicarDocumento(xssDto, tenantId, usuarioId));
+        assertEquals(CondominioErrorCode.ERR_DOCS_URL_INVALIDA, exXss.getErrorCode());
+
+        DocumentoCondominioDTO traversalDto = DocumentoCondominioDTO.builder()
+                .titulo("Doc Traversal")
+                .categoria("COMUNICADOS")
+                .archivoUrl("https://pub.gotremi.com/tenants/../secret.pdf")
+                .build();
+
+        CondominioException exTrav = assertThrows(CondominioException.class,
+                () -> documentoService.publicarDocumento(traversalDto, tenantId, usuarioId));
+        assertEquals(CondominioErrorCode.ERR_DOCS_URL_INVALIDA, exTrav.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Notificación broadcast: solo se envía si notificarResidentes=true y el documento es público")
+    void shouldNotificarResidentesBroadcastSoloSiPublicoYActivado() {
+        when(documentoRepository.save(any(DocumentoCondominioEntity.class))).thenAnswer(inv -> {
+            DocumentoCondominioEntity e = inv.getArgument(0);
+            e.setId(UUID.randomUUID());
+            return e;
+        });
+
+        // 1. Documento público + notificarResidentes = true -> envía broadcast
+        DocumentoCondominioDTO publicoNotif = DocumentoCondominioDTO.builder()
+                .titulo("Balance Anual 2026")
+                .categoria("finanzas")
+                .archivoUrl("https://pub.gotremi.com/public/tenants/tenant-condo-1/balance.pdf")
+                .esPublicoResidentes(true)
+                .notificarResidentes(true)
+                .build();
+        DocumentoCondominioDTO saved = documentoService.publicarDocumento(publicoNotif, tenantId, usuarioId, "192.168.1.10");
+        assertEquals("FINANZAS", saved.getCategoria());
+
+        ArgumentCaptor<NotificationRequestDTO> captor = ArgumentCaptor.forClass(NotificationRequestDTO.class);
+        verify(notificationService, times(1)).sendNotification(captor.capture(), eq(tenantId), eq("SYSTEM"));
+        NotificationRequestDTO notif = captor.getValue();
+        assertTrue(Boolean.TRUE.equals(notif.getEsBroadcast()));
+        assertEquals(TipoNotificacion.INFO.name(), notif.getTipo());
+        assertEquals(CodigoEventoNotificacion.DOCUMENTO_OFICIAL_PUBLICADO.name(), notif.getMetadatos().get("codigoEvento"));
+        assertEquals("/documentos", notif.getMetadatos().get("accionUrl"));
+
+        // 2. Documento privado + notificarResidentes = true -> NO notifica a residentes
+        DocumentoCondominioDTO internoDto = DocumentoCondominioDTO.builder()
+                .titulo("Contrato Proveedor Interno")
+                .categoria("CONTRATOS")
+                .archivoUrl("private/tenants/tenant-condo-1/contrato.pdf")
+                .esPublicoResidentes(false)
+                .notificarResidentes(true)
+                .build();
+        documentoService.publicarDocumento(internoDto, tenantId, usuarioId, "192.168.1.10");
+        verify(notificationService, times(1)).sendNotification(any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Filtros avanzados, categorías dinámicas y validación de fechas")
+    void shouldListarConFiltrosYCategoriasSegunRol() {
+        Pageable pageable = PageRequest.of(0, 10);
+        when(documentoRepository.findAll(ArgumentMatchers.<Specification<DocumentoCondominioEntity>>any(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(existingDocumento), pageable, 1));
+        when(documentoRepository.findDistinctCategoriasByTenantId(tenantId, true))
+                .thenReturn(List.of("REGLAMENTOS"));
+        when(documentoRepository.findDistinctCategoriasByTenantId(tenantId, false))
+                .thenReturn(List.of("CONTRATOS", "REGLAMENTOS"));
+
+        Page<DocumentoCondominioDTO> page = documentoService.listarDocumentos(
+                "Reglamento", "reglamentos", false, LocalDate.now().minusDays(30), LocalDate.now(),
+                tenantId, false, pageable);
+        assertEquals(1, page.getTotalElements());
+
+        assertEquals(List.of("REGLAMENTOS"), documentoService.listarCategorias(tenantId, false));
+        assertEquals(List.of("CONTRATOS", "REGLAMENTOS"), documentoService.listarCategorias(tenantId, true));
+
+        CondominioException exRango = assertThrows(CondominioException.class,
+                () -> documentoService.listarDocumentos(
+                        null, null, null, LocalDate.now().plusDays(1), LocalDate.now(),
+                        tenantId, true, pageable));
+        assertEquals(CondominioErrorCode.ERR_CASA_DATOS_INVALIDOS, exRango.getErrorCode());
     }
 }

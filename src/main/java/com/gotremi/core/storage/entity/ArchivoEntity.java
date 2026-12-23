@@ -28,6 +28,9 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ArchivoEntity implements Persistable<UUID> {
 
+    public static final String ESTATUS_ACTIVE = "ACTIVE";
+    public static final String ESTATUS_PENDING = "PENDING";
+
     @Id
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
@@ -83,6 +86,13 @@ public class ArchivoEntity implements Persistable<UUID> {
     @Column(name = "eliminado", nullable = false)
     private Boolean eliminado;
 
+    @Column(name = "estatus", nullable = false, length = 20)
+    @Builder.Default
+    private String estatus = ESTATUS_ACTIVE;
+
+    @Column(name = "upload_expires_at")
+    private OffsetDateTime uploadExpiresAt;
+
     @Column(name = "creado_por", nullable = false, length = 100, updatable = false)
     private String creadoPor;
 
@@ -112,6 +122,9 @@ public class ArchivoEntity implements Persistable<UUID> {
         }
         if (this.modulo == null || this.modulo.isBlank()) {
             this.modulo = "GENERAL";
+        }
+        if (this.estatus == null || this.estatus.isBlank()) {
+            this.estatus = ESTATUS_ACTIVE;
         }
     }
 

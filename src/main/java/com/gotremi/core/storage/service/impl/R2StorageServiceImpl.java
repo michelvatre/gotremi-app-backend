@@ -4,6 +4,8 @@ import com.gotremi.core.config.StorageProperties;
 import com.gotremi.core.storage.dto.FileDownloadDTO;
 import com.gotremi.core.storage.dto.FileResponseDTO;
 import com.gotremi.core.storage.dto.FileUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadResponseDTO;
 import com.gotremi.core.storage.dto.PresignedUrlResponseDTO;
 import com.gotremi.core.storage.entity.ArchivoEntity;
 import com.gotremi.core.storage.entity.BitacoraAuditoriaEntity;
@@ -24,15 +26,22 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -115,6 +124,248 @@ public class R2StorageServiceImpl implements FileStorageService {
 
         log.info("Paso 5/5 - Archivo subido y registrado exitosamente. id={}, storageKey={}", fileId, storageKey);
         return mapToDTO(entity);
+    }
+
+    @Override
+    @Transactional
+    public PresignedUploadResponseDTO initPresignedUpload(
+            PresignedUploadRequestDTO requestDTO,
+            String usuarioId,
+            String tenantId,
+            String clientIp) {
+        String effectiveTenant = resolveTenant(null, tenantId);
+        String modulo = (requestDTO != null && requestDTO.getModulo() != null && !requestDTO.getModulo().isBlank())
+                ? requestDTO.getModulo().trim().toUpperCase()
+                : "GENERAL";
+        boolean esPublico = requestDTO != null && Boolean.TRUE.equals(requestDTO.getEsPublico());
+
+        StorageProperties.CategoryProperties categoryConfig = properties.getCategories() != null
+                ? properties.getCategories().get(modulo)
+                : null;
+        if ((categoryConfig != null && categoryConfig.isForcePrivate()) || "ACREDITACIONES".equalsIgnoreCase(modulo)) {
+            if (esPublico) {
+                log.debug("Privacidad forzada en servidor para categoría '{}': sobrescribiendo esPublico=true a false.", modulo);
+            }
+            esPublico = false;
+        }
+
+        FileValidator.PresignMetadataValidation validation = fileValidator.validatePresignMetadata(
+                requestDTO.getNombreOriginal(),
+                requestDTO.getMimeType(),
+                requestDTO.getTamanioBytes(),
+                modulo);
+
+        UUID fileId = UUID.randomUUID();
+        String storageKey = buildStorageKey(esPublico, effectiveTenant, modulo, fileId, validation.getSanitizedExtension());
+        String bucketName = properties.getBucketName();
+
+        int durationMinutes = Math.max(5, Math.min(30, properties.getPresignedUploadDurationMinutes()));
+        Duration signatureDuration = Duration.ofMinutes(durationMinutes);
+        OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(durationMinutes);
+
+        PutObjectRequest putObjectRequest = PutObjectRequest.builder()
+                .bucket(bucketName)
+                .key(storageKey)
+                .contentType(validation.getNormalizedMimeType())
+                .contentLength(requestDTO.getTamanioBytes())
+                .build();
+
+        PresignedPutObjectRequest presignedRequest;
+        try {
+            presignedRequest = s3Presigner.presignPutObject(
+                    PutObjectPresignRequest.builder()
+                            .signatureDuration(signatureDuration)
+                            .putObjectRequest(putObjectRequest)
+                            .build());
+        } catch (S3Exception e) {
+            log.error("Error firmando PutObjectRequest en Cloudflare R2 para storageKey={}: {}",
+                    storageKey, e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage());
+            throw new FileStorageException(FileErrorCode.ERR_STORAGE_COMMUNICATION,
+                    "Error al generar URL prefirmada de carga en Cloudflare R2.");
+        }
+
+        String urlPublica = null;
+        if (esPublico && properties.getPublicUrlBase() != null && !properties.getPublicUrlBase().isBlank()) {
+            urlPublica = String.format("%s/%s", properties.getPublicUrlBase().replaceAll("/+$", ""), storageKey);
+        }
+
+        ArchivoEntity entity = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId(effectiveTenant)
+                .modulo(modulo)
+                .nombreOriginal(sanitizeOriginalFilename(requestDTO.getNombreOriginal()))
+                .storageKey(storageKey)
+                .bucketName(bucketName)
+                .mimeType(validation.getNormalizedMimeType())
+                .extension(validation.getSanitizedExtension())
+                .tamanioBytes(requestDTO.getTamanioBytes())
+                .esPublico(esPublico)
+                .urlPublica(urlPublica)
+                .eliminado(false)
+                .estatus(ArchivoEntity.ESTATUS_PENDING)
+                .uploadExpiresAt(expiresAt)
+                .creadoPor(usuarioId)
+                .actualizadoPor(usuarioId)
+                .build();
+
+        archivoRepository.save(entity);
+
+        registrarAuditoria(effectiveTenant, "FILES", "UPLOAD_PRESIGN", fileId.toString(), usuarioId, clientIp,
+                String.format("{\"modulo\":\"%s\",\"nombreOriginal\":\"%s\",\"tamanioBytes\":%d,\"estatus\":\"PENDING\"}",
+                        modulo, entity.getNombreOriginal(), entity.getTamanioBytes()));
+
+        log.info("Sesión de carga directa R2 inicializada (PENDING). fileId={}, storageKey={}, expiresAt={}",
+                fileId, storageKey, expiresAt);
+
+        return PresignedUploadResponseDTO.builder()
+                .fileId(fileId)
+                .uploadUrl(presignedRequest.url().toString())
+                .storageKey(storageKey)
+                .expiresInSeconds(signatureDuration.toSeconds())
+                .expiresAt(expiresAt)
+                .requiredHeaders(Map.of("Content-Type", validation.getNormalizedMimeType()))
+                .build();
+    }
+
+    @Override
+    @Transactional(noRollbackFor = FileStorageException.class)
+    public FileResponseDTO confirmPresignedUpload(UUID fileId, String usuarioId, String tenantId, String clientIp) {
+        ArchivoEntity entity = archivoRepository.findById(fileId)
+                .filter(a -> !Boolean.TRUE.equals(a.getEliminado()))
+                .orElseThrow(() -> new FileStorageException(FileErrorCode.ERR_FILE_NOT_FOUND));
+
+        if (tenantId != null && !tenantId.isBlank() && !Objects.equals(entity.getTenantId(), tenantId)) {
+            log.warn("Confirmación denegada: tenant no coincide. archivoTenant={}, requestTenant={}",
+                    entity.getTenantId(), tenantId);
+            throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED);
+        }
+
+        if (usuarioId != null && !usuarioId.isBlank() && !Objects.equals(entity.getCreadoPor(), usuarioId)) {
+            log.warn("Confirmación denegada: usuario distinto al iniciador. creadoPor={}, requestUsuario={}",
+                    entity.getCreadoPor(), usuarioId);
+            throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED);
+        }
+
+        if (ArchivoEntity.ESTATUS_ACTIVE.equalsIgnoreCase(entity.getEstatus())) {
+            return mapToDTO(entity);
+        }
+
+        if (!ArchivoEntity.ESTATUS_PENDING.equalsIgnoreCase(entity.getEstatus())) {
+            throw new FileStorageException(FileErrorCode.ERR_UPLOAD_NOT_PENDING);
+        }
+
+        if (entity.getUploadExpiresAt() != null && OffsetDateTime.now().isAfter(entity.getUploadExpiresAt())) {
+            deleteFromR2Silently(entity.getStorageKey(), entity.getBucketName());
+            entity.setEliminado(true);
+            entity.setActualizadoPor(usuarioId);
+            archivoRepository.save(entity);
+            throw new FileStorageException(FileErrorCode.ERR_UPLOAD_EXPIRED);
+        }
+
+        HeadObjectResponse headResponse;
+        try {
+            headResponse = s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(entity.getBucketName())
+                    .key(entity.getStorageKey())
+                    .build());
+        } catch (NoSuchKeyException e) {
+            throw new FileStorageException(FileErrorCode.ERR_OBJECT_NOT_UPLOADED);
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404) {
+                throw new FileStorageException(FileErrorCode.ERR_OBJECT_NOT_UPLOADED);
+            }
+            log.error("Error al verificar HeadObject en Cloudflare R2 para storageKey={}: {}",
+                    entity.getStorageKey(), e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage());
+            throw new FileStorageException(FileErrorCode.ERR_STORAGE_COMMUNICATION,
+                    "Error al verificar el archivo en Cloudflare R2.");
+        }
+
+        long actualSize = headResponse.contentLength() != null ? headResponse.contentLength() : 0L;
+        if (actualSize <= 0) {
+            deleteFromR2Silently(entity.getStorageKey(), entity.getBucketName());
+            entity.setEliminado(true);
+            entity.setActualizadoPor(usuarioId);
+            archivoRepository.save(entity);
+            throw new FileStorageException(FileErrorCode.ERR_FILE_EMPTY);
+        }
+
+        long maxSizeBytes = fileValidator.getMaxSizeBytesForCategory(entity.getModulo());
+        if (actualSize > maxSizeBytes) {
+            deleteFromR2Silently(entity.getStorageKey(), entity.getBucketName());
+            entity.setEliminado(true);
+            entity.setActualizadoPor(usuarioId);
+            archivoRepository.save(entity);
+            throw new FileStorageException(FileErrorCode.ERR_FILE_SIZE_EXCEEDED,
+                    String.format("El archivo cargado (%.2f MB) excede el límite permitido para la categoría '%s'.",
+                            (double) actualSize / (1024 * 1024), entity.getModulo()));
+        }
+
+        byte[] sampleBytes;
+        try {
+            ResponseBytes<GetObjectResponse> sample = s3Client.getObjectAsBytes(GetObjectRequest.builder()
+                    .bucket(entity.getBucketName())
+                    .key(entity.getStorageKey())
+                    .range("bytes=0-8191")
+                    .build());
+            sampleBytes = sample.asByteArray();
+        } catch (S3Exception e) {
+            log.error("Error leyendo cabecera de 8KB desde R2 para storageKey={}: {}",
+                    entity.getStorageKey(), e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage());
+            throw new FileStorageException(FileErrorCode.ERR_STORAGE_COMMUNICATION,
+                    "Error al inspeccionar el archivo cargado en Cloudflare R2.");
+        }
+
+        String detectedMime;
+        try {
+            detectedMime = fileValidator.validateMagicBytesFromSample(sampleBytes, entity.getNombreOriginal(), entity.getModulo());
+        } catch (FileStorageException ex) {
+            deleteFromR2Silently(entity.getStorageKey(), entity.getBucketName());
+            entity.setEliminado(true);
+            entity.setActualizadoPor(usuarioId);
+            archivoRepository.save(entity);
+            throw ex;
+        }
+
+        entity.setTamanioBytes(actualSize);
+        entity.setMimeType(detectedMime);
+        entity.setEstatus(ArchivoEntity.ESTATUS_ACTIVE);
+        entity.setUploadExpiresAt(null);
+        entity.setActualizadoPor(usuarioId);
+        entity = archivoRepository.save(entity);
+
+        registrarAuditoria(entity.getTenantId(), "FILES", "UPLOAD_CONFIRM", fileId.toString(), usuarioId, clientIp,
+                String.format("{\"modulo\":\"%s\",\"mimeType\":\"%s\",\"tamanioBytes\":%d,\"estatus\":\"ACTIVE\"}",
+                        entity.getModulo(), entity.getMimeType(), entity.getTamanioBytes()));
+
+        log.info("Carga directa R2 confirmada y activada (ACTIVE). fileId={}, mime={}, size={}",
+                fileId, detectedMime, actualSize);
+        return mapToDTO(entity);
+    }
+
+    @Override
+    @Transactional
+    public int purgeExpiredPendingUploads(int horasTolerancia) {
+        int horas = Math.max(1, horasTolerancia);
+        OffsetDateTime limiteFecha = OffsetDateTime.now().minusHours(horas);
+        List<ArchivoEntity> expirados = archivoRepository.findExpiredPendingFiles(limiteFecha);
+        if (expirados.isEmpty()) {
+            return 0;
+        }
+
+        int purgados = 0;
+        for (ArchivoEntity entity : expirados) {
+            try {
+                deleteFromR2Silently(entity.getStorageKey(), entity.getBucketName());
+                entity.setEliminado(true);
+                entity.setActualizadoPor("SYSTEM_CLEANUP");
+                archivoRepository.save(entity);
+                purgados++;
+            } catch (Exception e) {
+                log.warn("No se pudo depurar archivo PENDING expirado id={}: {}", entity.getId(), e.getMessage());
+            }
+        }
+        log.info("Purga de archivos PENDING expirados finalizada. total={}", purgados);
+        return purgados;
     }
 
     @Override

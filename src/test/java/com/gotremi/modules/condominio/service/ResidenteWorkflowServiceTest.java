@@ -1107,4 +1107,31 @@ class ResidenteWorkflowServiceTest {
                                 .satisfies(ex -> assertThat(((CondominioException) ex).getCodError())
                                                 .isEqualTo(CondominioErrorCode.ERR_GENR_TENANT_ACCESS_DENIED.getCodError()));
         }
+
+        @Test
+        @DisplayName("solicitarVinculacion: Bloquea solicitud cuando la unidad tiene esAreaComun=true (ej. Caseta)")
+        void solicitarVinculacion_AreaComun_LanzaExcepcion() {
+                CasaEntity caseta = CasaEntity.builder()
+                                .id(CASA_ID)
+                                .tenantId(TENANT_ID)
+                                .numeroIdentificador("Caseta")
+                                .estatus(EstatusCasa.ACTIVA)
+                                .esAreaComun(true)
+                                .build();
+
+                SolicitudResidenteRequestDTO req = new SolicitudResidenteRequestDTO(
+                                CASA_ID,
+                                TipoRelacionUsuario.PROPIETARIO,
+                                false,
+                                "https://r2.gotremi.com/doc.pdf"
+                );
+
+                when(casaRepository.findByTenantIdAndId(TENANT_ID, CASA_ID)).thenReturn(Optional.of(caseta));
+
+                assertThatThrownBy(() -> residenteWorkflowService.solicitarVinculacion(
+                                req, TENANT_ID, USUARIO_SOLICITANTE))
+                                .isInstanceOf(CondominioException.class)
+                                .satisfies(ex -> assertThat(((CondominioException) ex).getCodError())
+                                                .isEqualTo(CondominioErrorCode.ERR_CASA_INACTIVA.getCodError()));
+        }
 }

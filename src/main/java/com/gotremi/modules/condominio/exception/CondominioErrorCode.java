@@ -41,6 +41,7 @@ public enum CondominioErrorCode {
     ERR_CARGO_NOT_FOUND("COND-CARG-004", HttpStatus.NOT_FOUND, "El cargo o cuenta por cobrar solicitada no existe."),
     ERR_CARGO_YA_LIQUIDADO("COND-CARG-005", HttpStatus.CONFLICT, "El cargo ya se encuentra totalmente liquidado o cancelado."),
     ERR_CARGO_PERIODO_RECURRENTE_NO_PERMITIDO("COND-CARG-006", HttpStatus.BAD_REQUEST, "Operación bloqueada por seguridad contable: no se permite emitir o reconciliar cargos recurrentes para fechas futuras ni fuera del período mensual en curso."),
+    ERR_CARGO_MULTA_REQUIERE_MODULO_MULTAS("COND-CARG-007", HttpStatus.BAD_REQUEST, "Las multas deben emitirse desde el módulo de Multas e Infracciones (/api/v1/condominio/multas) para garantizar evidencia y trazabilidad."),
 
     // ========================================================================
     // PAGOS Y PASARELAS (COND-PAGO-*)
@@ -58,6 +59,9 @@ public enum CondominioErrorCode {
     ERR_PAGO_PASARELA_NOT_FOUND("COND-PAGO-011", HttpStatus.NOT_FOUND, "La configuración de pasarela de pago solicitada no existe o no pertenece a este condominio."),
     ERR_PAGO_PASARELA_CREDENCIALES_PROD_FALTANTES("COND-PAGO-012", HttpStatus.BAD_REQUEST, "No se puede activar el modo Producción porque no se han configurado las credenciales de producción (Public Key y Access Token)."),
     ERR_PAGO_PASARELA_CREDENCIALES_SANDBOX_FALTANTES("COND-PAGO-013", HttpStatus.BAD_REQUEST, "No se puede activar el modo Sandbox porque no se han configurado las credenciales de pruebas (Public Key y Access Token)."),
+    ERR_PAGO_COMPROBANTE_REQUERIDO("COND-PAGO-014", HttpStatus.BAD_REQUEST, "El comprobante de pago es obligatorio para transferencias SPEI y depósitos en ventanilla."),
+    ERR_PAGO_NO_AUTORIZADO("COND-PAGO-015", HttpStatus.FORBIDDEN, "No tiene permisos para registrar este método de pago o operar sobre esta vivienda."),
+    ERR_PAGO_CARGO_NO_PERTENECE_CASA("COND-PAGO-016", HttpStatus.BAD_REQUEST, "Uno o más cargos indicados no pertenecen a la vivienda seleccionada."),
 
     // ========================================================================
     // SALDO A FAVOR / PREPAGO (COND-SLDO-*)
@@ -85,6 +89,7 @@ public enum CondominioErrorCode {
     ERR_AGUA_PERIODO_INCOMPLETO("COND-AGUA-010", HttpStatus.CONFLICT, "Existen casas activas sin captura de lectura en este período. Requiere completar o forzar aprobación parcial."),
     ERR_AGUA_PERIODO_YA_APROBADO("COND-AGUA-011", HttpStatus.CONFLICT, "Todas las lecturas de este período ya fueron aprobadas y facturadas previamente."),
     ERR_AGUA_SIN_LECTURAS("COND-AGUA-012", HttpStatus.BAD_REQUEST, "No hay lecturas en borrador pendientes de aprobación para el período indicado."),
+    ERR_AGUA_LECTURA_APROBADA_NO_ELIMINABLE("COND-AGUA-013", HttpStatus.CONFLICT, "No se puede eliminar una lectura ya aprobada. Solo se permite editarla si su cargo no tiene pagos registrados."),
 
     // ========================================================================
     // DISPOSITIVOS Y ACCESOS (COND-DISP-*)
@@ -94,6 +99,10 @@ public enum CondominioErrorCode {
     ERR_DISP_NOT_FOUND("COND-DISP-003", HttpStatus.NOT_FOUND, "El dispositivo o tag de acceso no fue encontrado."),
     ERR_DISP_DUPLICADO("COND-DISP-004", HttpStatus.CONFLICT, "El número de serie del tag ya se encuentra asignado en este condominio."),
     ERR_DISP_SOLICITUD_NO_CANCELABLE("COND-DISP-005", HttpStatus.CONFLICT, "La solicitud no puede ser cancelada en su estatus actual."),
+    ERR_DISP_SOLICITUD_YA_RESUELTA("COND-DISP-006", HttpStatus.CONFLICT, "La solicitud ya fue resuelta previamente y no puede procesarse de nuevo."),
+    ERR_DISP_SOLICITUD_NO_ENTREGABLE("COND-DISP-007", HttpStatus.CONFLICT, "La solicitud debe encontrarse en estatus PAGADO para registrar su entrega física."),
+    ERR_DISP_SIN_STOCK("COND-DISP-008", HttpStatus.CONFLICT, "No hay existencias suficientes del dispositivo solicitado. Comunícate con la Administración."),
+    ERR_DISP_INVENTARIO_INVALIDO("COND-DISP-009", HttpStatus.BAD_REQUEST, "El movimiento de inventario no es válido o dejaría el stock por debajo de las unidades reservadas."),
 
     // ========================================================================
     // AMENIDADES Y RESERVACIONES (COND-AMEN-*)
@@ -118,6 +127,7 @@ public enum CondominioErrorCode {
     ERR_MULT_NOT_FOUND("COND-MULT-004", HttpStatus.NOT_FOUND, "La multa especificada no fue encontrada."),
     ERR_MULT_YA_PAGADA("COND-MULT-005", HttpStatus.CONFLICT, "No se puede modificar ni cancelar una multa que ya cuenta con pagos registrados."),
     ERR_MULT_YA_CANCELADA("COND-MULT-006", HttpStatus.CONFLICT, "La multa ya se encuentra cancelada o condonada."),
+    ERR_MULT_CONCEPTO_NO_ES_MULTA("COND-MULT-007", HttpStatus.BAD_REQUEST, "El concepto seleccionado del catálogo no corresponde al tipo de cargo MULTA."),
 
     // ========================================================================
     // CAJA Y EGRESOS (COND-CAJA-*)
@@ -127,12 +137,29 @@ public enum CondominioErrorCode {
     ERR_CAJA_MONTO_INVALIDO("COND-CAJA-003", HttpStatus.BAD_REQUEST, "El monto del movimiento de caja debe ser mayor a cero."),
     ERR_CAJA_NOT_FOUND("COND-CAJA-004", HttpStatus.NOT_FOUND, "El movimiento de caja especificado no fue encontrado."),
     ERR_CAJA_PAGO_VINCULADO("COND-CAJA-005", HttpStatus.CONFLICT, "No se puede modificar el monto ni eliminar un movimiento generado automáticamente por conciliación de pago."),
+    ERR_CAJA_TRASPASO_INVALIDO("COND-CAJA-006", HttpStatus.BAD_REQUEST, "El fondo de origen y destino del traspaso deben ser distintos."),
+    ERR_CAJA_SALDO_FONDO_INSUFICIENTE("COND-CAJA-007", HttpStatus.CONFLICT, "El fondo de origen no cuenta con saldo suficiente para realizar el traspaso."),
+    ERR_CAJA_TRASPASO_NO_EDITABLE("COND-CAJA-008", HttpStatus.CONFLICT, "Un traspaso interno entre fondos no puede editarse directamente; elimínelo para anular ambos asientos y regístrelo nuevamente."),
 
     // ========================================================================
     // REPOSITORIO DOCUMENTAL (COND-DOCS-*)
     // ========================================================================
     SUCCESS_DOCUMENTO("COND-DOCS-000", HttpStatus.OK, "Documento del condominio gestionado exitosamente."),
+    ERR_DOCS_URL_INVALIDA("COND-DOCS-002", HttpStatus.BAD_REQUEST, "La URL o referencia del archivo del documento no es válida o utiliza un esquema no permitido."),
+    ERR_DOCS_NO_AUTORIZADO("COND-DOCS-003", HttpStatus.FORBIDDEN, "No tiene permisos para acceder a este documento interno del condominio."),
     ERR_DOCS_NOT_FOUND("COND-DOCS-004", HttpStatus.NOT_FOUND, "El documento solicitado no fue encontrado."),
+
+    // ========================================================================
+    // CONSTANCIAS DE NO ADEUDO (COND-CNA-*)
+    // ========================================================================
+    SUCCESS_CONSTANCIA("COND-CNA-000", HttpStatus.OK, "Operación de constancia de no adeudo procesada exitosamente."),
+    ERR_CNA_NOT_FOUND("COND-CNA-001", HttpStatus.NOT_FOUND, "La solicitud o constancia de no adeudo no fue encontrada."),
+    ERR_CNA_CON_ADEUDO("COND-CNA-002", HttpStatus.CONFLICT, "La vivienda presenta adeudos pendientes. No es posible solicitar ni descargar la constancia hasta liquidar el saldo total."),
+    ERR_CNA_EXPIRADA("COND-CNA-003", HttpStatus.CONFLICT, "La constancia superó su fecha de corte y perdió vigencia. Debe iniciar una nueva solicitud para el período actual."),
+    ERR_CNA_NO_AUTORIZADO("COND-CNA-004", HttpStatus.FORBIDDEN, "No tiene permisos para operar o consultar constancias de esta vivienda."),
+    ERR_CNA_ESTATUS_INVALIDO("COND-CNA-005", HttpStatus.CONFLICT, "La constancia no se encuentra en un estatus válido para esta operación."),
+    ERR_CNA_FIRMANTE_NOT_FOUND("COND-CNA-006", HttpStatus.NOT_FOUND, "El firmante autorizado especificado no existe o se encuentra inactivo."),
+    ERR_CNA_SOLICITUD_ACTIVA("COND-CNA-007", HttpStatus.CONFLICT, "Ya existe una solicitud de constancia en proceso o una constancia vigente para esta vivienda en el período actual."),
 
     // ========================================================================
     // REGLAS DE MOROSIDAD Y RECARGOS (COND-MORO-*)

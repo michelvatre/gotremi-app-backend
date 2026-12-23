@@ -80,23 +80,17 @@ public class WebSocketNotificationDispatcher {
     }
 
     private void logOutboundMessage(String tipo, String destination, String userId, String tenantId, WebSocketNotificationEnvelope envelope) {
-        String jsonPayload;
-        try {
-            jsonPayload = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(envelope);
-        } catch (JsonProcessingException e) {
-            jsonPayload = String.valueOf(envelope);
-        }
+        log.info("[WebSocket Outbound] tipo={}, destino={}, tenant={}, usuarioDest={}",
+                tipo, destination, tenantId, userId != null ? userId : "N/A");
 
-        log.info("""
-                
-                ========================= [WEBSOCKET OUTBOUND MESSAGE] =========================
-                Tipo Envío   : {}
-                Destino      : {}
-                Tenant       : {}
-                Usuario Dest : {}
-                Payload JSON :
-                {}
-                ================================================================================
-                """, tipo, destination, tenantId, userId != null ? userId : "N/A (Broadcast/Admin)", jsonPayload);
+        if (log.isDebugEnabled()) {
+            String jsonPayload;
+            try {
+                jsonPayload = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(envelope);
+            } catch (JsonProcessingException e) {
+                jsonPayload = String.valueOf(envelope);
+            }
+            log.debug("[WebSocket Outbound Payload] destino={}\n{}", destination, jsonPayload);
+        }
     }
 }

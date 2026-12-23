@@ -1,5 +1,6 @@
 package com.gotremi.modules.condominio.dto;
 
+import com.gotremi.modules.condominio.enums.FondoCaja;
 import com.gotremi.modules.condominio.enums.TipoMovimientoCaja;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -21,6 +22,8 @@ public class MovimientoCajaRequestDTO {
 
     @NotNull(message = "El tipo de movimiento es obligatorio (INGRESO o EGRESO)")
     private TipoMovimientoCaja tipoMovimiento;
+
+    private FondoCaja fondo;
 
     @NotBlank(message = "La categoría del movimiento es obligatoria")
     @Size(max = 50, message = "La categoría no debe exceder 50 caracteres")

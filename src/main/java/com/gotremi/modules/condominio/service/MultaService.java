@@ -2,9 +2,9 @@ package com.gotremi.modules.condominio.service;
 
 import com.gotremi.modules.condominio.dto.MultaActualizacionRequestDTO;
 import com.gotremi.modules.condominio.dto.MultaCancelacionRequestDTO;
+import com.gotremi.modules.condominio.dto.MultaFiltroDTO;
 import com.gotremi.modules.condominio.dto.MultaRequestDTO;
 import com.gotremi.modules.condominio.dto.MultaResponseDTO;
-import com.gotremi.modules.condominio.enums.EstatusMulta;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -20,11 +20,11 @@ public interface MultaService {
 
     void eliminarMulta(UUID id, String tenantId, UUID usuarioId);
 
-    MultaResponseDTO obtenerMultaPorId(UUID id, String tenantId);
+    MultaResponseDTO obtenerMultaPorId(UUID id, String tenantId, UUID usuarioId, boolean esAdmin);
 
-    Page<MultaResponseDTO> listarMultas(UUID casaId, EstatusMulta estatus, String categoriaMulta, String tenantId, Pageable pageable);
+    Page<MultaResponseDTO> listarMultas(MultaFiltroDTO filtro, String tenantId, Pageable pageable);
 
     Page<MultaResponseDTO> listarMultasPorCasa(UUID casaId, String tenantId, Pageable pageable);
 
-    Page<MultaResponseDTO> listarMisMultas(String tenantId, UUID usuarioId, Pageable pageable);
+    Page<MultaResponseDTO> listarMisMultas(MultaFiltroDTO filtro, String tenantId, UUID usuarioId, Pageable pageable);
 }

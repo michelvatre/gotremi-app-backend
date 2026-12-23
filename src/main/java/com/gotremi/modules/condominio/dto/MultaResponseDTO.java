@@ -16,6 +16,9 @@ public class MultaResponseDTO {
     private UUID id;
     private UUID casaId;
     private String numeroCasa;
+    private UUID conceptoId;
+    private String conceptoClave;
+    private String conceptoNombre;
     private String categoriaMulta;
     private String motivo;
     private BigDecimal monto;

@@ -27,6 +27,8 @@ public interface CatalogoConceptoRepository extends JpaRepository<CatalogoConcep
 
     List<CatalogoConceptoEntity> findByTenantIdAndActivoTrueOrderByNombreAsc(String tenantId);
 
+    List<CatalogoConceptoEntity> findByTenantIdAndRequiereInventarioTrueAndActivoTrueOrderByNombreAsc(String tenantId);
+
     List<CatalogoConceptoEntity> findByActivoTrueAndEsRecurrenteTrue();
 
     List<CatalogoConceptoEntity> findByTenantIdAndActivoTrueAndEsRecurrenteTrue(String tenantId);

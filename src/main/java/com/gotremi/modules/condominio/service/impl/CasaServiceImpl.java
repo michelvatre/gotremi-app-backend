@@ -70,6 +70,7 @@ public class CasaServiceImpl implements CasaService {
                 .saldoAFavor(BigDecimal.ZERO)
                 .totalAdeudo(BigDecimal.ZERO)
                 .estatus(requestDTO.estatus() != null ? requestDTO.estatus() : EstatusCasa.ACTIVA)
+                .esAreaComun(Boolean.TRUE.equals(requestDTO.esAreaComun()))
                 .createdBy(usuarioEjecutor)
                 .updatedBy(usuarioEjecutor)
                 .build();
@@ -104,6 +105,9 @@ public class CasaServiceImpl implements CasaService {
         entity.setNumeroMedidorAgua(requestDTO.numeroMedidorAgua() != null ? requestDTO.numeroMedidorAgua().trim() : null);
         if (requestDTO.estatus() != null) {
             entity.setEstatus(requestDTO.estatus());
+        }
+        if (requestDTO.esAreaComun() != null) {
+            entity.setEsAreaComun(requestDTO.esAreaComun());
         }
         entity.setUpdatedBy(usuarioEjecutor);
 
@@ -142,6 +146,19 @@ public class CasaServiceImpl implements CasaService {
                 tenantId, estatus, filtroTexto, pageable.getPageNumber(), pageable.getPageSize());
 
         Page<CasaEntity> pageResult = casaRepository.findWithFilters(tenantId, estatus, filtroTexto, pageable);
+        return mapearPaginaConAdeudos(tenantId, pageResult);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<CasaResponseDTO> listarCasasResidencialesDisponibles(String tenantId, String filtroTexto, Pageable pageable) {
+        log.debug("Paso 1/2 - Consultando unidades residenciales activas disponibles (excluyendo áreas comunes). tenantId={}, filtroTexto={}",
+                tenantId, filtroTexto);
+        Page<CasaEntity> pageResult = casaRepository.findResidencialesDisponibles(tenantId, filtroTexto, pageable);
+        return mapearPaginaConAdeudos(tenantId, pageResult);
+    }
+
+    private Page<CasaResponseDTO> mapearPaginaConAdeudos(String tenantId, Page<CasaEntity> pageResult) {
         if (pageResult == null || pageResult.isEmpty()) {
             return pageResult != null ? pageResult.map(CasaResponseDTO::fromEntity) : Page.empty();
         }

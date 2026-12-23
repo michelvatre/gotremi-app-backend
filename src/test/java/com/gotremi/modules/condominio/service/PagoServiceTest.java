@@ -151,6 +151,9 @@ class PagoServiceTest {
     @DisplayName("Debe registrar pago offline por transferencia SPEI en estatus PENDIENTE_CONCILIACION")
     void testRegistrarPagoOfflineSPEI() {
         when(casaRepository.findByTenantIdAndId(tenantId, casaEntity.getId())).thenReturn(Optional.of(casaEntity));
+        when(usuarioCasaRepository.existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                eq(tenantId), eq(usuarioId), eq(casaEntity.getId()), anyCollection()))
+                .thenReturn(true);
         when(pagoRepository.save(any(PagoEntity.class))).thenAnswer(invocation -> {
             PagoEntity p = invocation.getArgument(0);
             p.setId(UUID.randomUUID());
@@ -166,14 +169,16 @@ class PagoServiceTest {
                 .bancoOrigen("BBVA")
                 .cuentaBancariaDestino("STP-123456789")
                 .claveRastreoSpei("SPEI-99887766")
+                .comprobanteUrl("https://pub-r2.dev/voucher-spei.jpg")
                 .build();
 
-        PagoResponseDTO response = pagoService.registrarPagoOffline(request, tenantId, usuarioId);
+        PagoResponseDTO response = pagoService.registrarPagoOffline(request, tenantId, usuarioId, false);
 
         assertNotNull(response);
         assertEquals(EstatusPago.PENDIENTE_CONCILIACION, response.getEstatusPago());
         assertEquals(BigDecimal.valueOf(2000), response.getMontoTotal());
         assertEquals(MetodoPago.TRANSFERENCIA_SPEI, response.getMetodoPago());
+        assertEquals("https://pub-r2.dev/voucher-spei.jpg", response.getComprobanteUrl());
     }
 
     @Test
@@ -788,5 +793,103 @@ class PagoServiceTest {
                 eq("Multa"),
                 any(Pageable.class)
         );
+    }
+
+    @Test
+    @DisplayName("Debe permitir a admin registrar EFECTIVO_ADMIN sin comprobanteUrl y conciliar automáticamente")
+    void testRegistrarPagoOfflineEfectivoAdminSinComprobante() {
+        when(casaRepository.findByTenantIdAndId(tenantId, casaEntity.getId())).thenReturn(Optional.of(casaEntity));
+        when(pagoRepository.save(any(PagoEntity.class))).thenAnswer(invocation -> {
+            PagoEntity p = invocation.getArgument(0);
+            if (p.getId() == null) p.setId(UUID.randomUUID());
+            if (p.getCreatedAt() == null) p.setCreatedAt(OffsetDateTime.now());
+            return p;
+        });
+
+        PagoOfflineRequestDTO request = PagoOfflineRequestDTO.builder()
+                .casaId(casaEntity.getId())
+                .metodoPago(MetodoPago.EFECTIVO_ADMIN)
+                .tipoOperacion(TipoOperacionPago.RECARGA_SALDO_A_FAVOR)
+                .montoTotal(BigDecimal.valueOf(500))
+                .comprobanteUrl(null)
+                .build();
+
+        PagoResponseDTO response = pagoService.registrarPagoOffline(request, tenantId, usuarioId, true);
+
+        assertNotNull(response);
+        assertEquals(EstatusPago.APROBADO, response.getEstatusPago());
+        assertEquals(MetodoPago.EFECTIVO_ADMIN, response.getMetodoPago());
+        assertNull(response.getComprobanteUrl());
+        verify(saldoCasaService, times(1)).abonarSaldoAFavor(any(), eq(tenantId), eq(usuarioId));
+        verify(movimientoCajaRepository, times(1)).save(any(MovimientoCajaCondominioEntity.class));
+    }
+
+    @Test
+    @DisplayName("Debe bloquear EFECTIVO_ADMIN cuando quien solicita no tiene permiso de administrador")
+    void testRegistrarPagoOfflineEfectivoAdminBloqueadoParaResidente() {
+        PagoOfflineRequestDTO request = PagoOfflineRequestDTO.builder()
+                .casaId(casaEntity.getId())
+                .metodoPago(MetodoPago.EFECTIVO_ADMIN)
+                .tipoOperacion(TipoOperacionPago.PAGO_CARGOS)
+                .montoTotal(BigDecimal.valueOf(500))
+                .build();
+
+        CondominioException ex = assertThrows(CondominioException.class, () ->
+                pagoService.registrarPagoOffline(request, tenantId, usuarioId, false));
+
+        assertEquals(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO, ex.getErrorCode());
+        verify(pagoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Debe exigir comprobanteUrl para TRANSFERENCIA_SPEI y DEPOSITO_VENTANILLA")
+    void testRegistrarPagoOfflineSpeiSinComprobanteFalla() {
+        PagoOfflineRequestDTO request = PagoOfflineRequestDTO.builder()
+                .casaId(casaEntity.getId())
+                .metodoPago(MetodoPago.TRANSFERENCIA_SPEI)
+                .tipoOperacion(TipoOperacionPago.PAGO_CARGOS)
+                .montoTotal(BigDecimal.valueOf(1000))
+                .comprobanteUrl("   ")
+                .build();
+
+        CondominioException ex = assertThrows(CondominioException.class, () ->
+                pagoService.registrarPagoOffline(request, tenantId, usuarioId, true));
+
+        assertEquals(CondominioErrorCode.ERR_PAGO_COMPROBANTE_REQUERIDO, ex.getErrorCode());
+        verify(pagoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Debe bloquear pago offline si un cargoId indicado pertenece a otra vivienda")
+    void testRegistrarPagoOfflineCargoDeOtraCasaFalla() {
+        CasaEntity otraCasa = CasaEntity.builder().id(UUID.randomUUID()).tenantId(tenantId).build();
+        UUID cargoAjenoId = UUID.randomUUID();
+        CargoCasaEntity cargoAjeno = CargoCasaEntity.builder()
+                .id(cargoAjenoId)
+                .tenantId(tenantId)
+                .casa(otraCasa)
+                .montoPendiente(BigDecimal.valueOf(200))
+                .build();
+
+        when(casaRepository.findByTenantIdAndId(tenantId, casaEntity.getId())).thenReturn(Optional.of(casaEntity));
+        when(pagoRepository.save(any(PagoEntity.class))).thenAnswer(i -> {
+            PagoEntity p = i.getArgument(0);
+            p.setId(UUID.randomUUID());
+            return p;
+        });
+        when(cargoCasaRepository.findByTenantIdAndId(tenantId, cargoAjenoId)).thenReturn(Optional.of(cargoAjeno));
+
+        PagoOfflineRequestDTO request = PagoOfflineRequestDTO.builder()
+                .casaId(casaEntity.getId())
+                .metodoPago(MetodoPago.EFECTIVO_ADMIN)
+                .tipoOperacion(TipoOperacionPago.PAGO_CARGOS)
+                .cargoIds(List.of(cargoAjenoId))
+                .montoTotal(BigDecimal.valueOf(200))
+                .build();
+
+        CondominioException ex = assertThrows(CondominioException.class, () ->
+                pagoService.registrarPagoOffline(request, tenantId, usuarioId, true));
+
+        assertEquals(CondominioErrorCode.ERR_PAGO_CARGO_NO_PERTENECE_CASA, ex.getErrorCode());
     }
 }

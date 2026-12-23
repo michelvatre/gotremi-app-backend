@@ -188,4 +188,34 @@ class FileValidatorTest {
                 fileValidator.validateAndInspect(fakeDocx, "ACREDITACIONES"));
         assertEquals(FileErrorCode.ERR_MAGIC_BYTES_MISMATCH.getCodError(), ex.getCodError());
     }
+
+    @Test
+    @DisplayName("Debe validar metadatos para presign upload (OK, MIME no permitido y tamaño excedido)")
+    void shouldValidatePresignMetadata() {
+        FileValidator.PresignMetadataValidation ok = fileValidator.validatePresignMetadata(
+                "evidencia-porton.mp4", "video/mp4; codecs=avc1", 50L * 1024 * 1024, "EVIDENCIAS_CARGO");
+        assertEquals("video/mp4", ok.getNormalizedMimeType());
+        assertEquals("mp4", ok.getSanitizedExtension());
+
+        FileStorageException badMime = assertThrows(FileStorageException.class, () ->
+                fileValidator.validatePresignMetadata("script.sh", "application/x-sh", 1024L, "EVIDENCIAS_CARGO"));
+        assertEquals(FileErrorCode.ERR_MAGIC_BYTES_MISMATCH.getCodError(), badMime.getCodError());
+
+        FileStorageException tooBig = assertThrows(FileStorageException.class, () ->
+                fileValidator.validatePresignMetadata("huge.mp4", "video/mp4", 300L * 1024 * 1024, "EVIDENCIAS_CARGO"));
+        assertEquals(FileErrorCode.ERR_FILE_SIZE_EXCEEDED.getCodError(), tooBig.getCodError());
+    }
+
+    @Test
+    @DisplayName("Debe validar Magic Bytes desde cabecera parcial de 8KB y rechazar spoofing")
+    void shouldValidateMagicBytesFromSample() {
+        byte[] pngHeader = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D};
+        String detected = fileValidator.validateMagicBytesFromSample(pngHeader, "foto.png", "IMAGEN");
+        assertEquals("image/png", detected);
+
+        byte[] fakeMp4 = "#!/bin/bash\necho evil".getBytes(StandardCharsets.UTF_8);
+        FileStorageException spoof = assertThrows(FileStorageException.class, () ->
+                fileValidator.validateMagicBytesFromSample(fakeMp4, "video.mp4", "EVIDENCIAS_CARGO"));
+        assertEquals(FileErrorCode.ERR_MAGIC_BYTES_MISMATCH.getCodError(), spoof.getCodError());
+    }
 }

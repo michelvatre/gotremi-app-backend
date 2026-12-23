@@ -6,13 +6,16 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-@Schema(description = "DTO integral 360° para el dashboard principal del residente")
+@Schema(description = "DTO integral 360° para el dashboard principal y centro de transparencia del residente")
 public record DashboardResidenteDTO(
         @Schema(description = "Identificador único de la casa")
         UUID casaId,
 
         @Schema(description = "Número identificador de la casa", example = "Casa 21")
         String numeroCasa,
+
+        @Schema(description = "Año consultado para las gráficas comparativas", example = "2026")
+        int anio,
 
         @Schema(description = "Adeudo total acumulado de la casa", example = "1200.00")
         BigDecimal totalAdeudo,
@@ -29,6 +32,18 @@ public record DashboardResidenteDTO(
         @Schema(description = "Detalle del cargo más próximo a vencer")
         CargoCasaResponseDTO proximoCargoPorVencer,
 
+        @Schema(description = "Transparencia financiera del condominio: saldo real acumulado, mes actual y últimos 6 meses")
+        TransparenciaFinancieraCondominioDTO transparenciaCondominio,
+
+        @Schema(description = "Detector inteligente de fuga o consumo atípico para la vivienda seleccionada")
+        AlertaFugaCasaDTO alertaFugaCasa,
+
+        @Schema(description = "Gráfica comparativa mensual de agua (año actual vs año anterior, 12 meses)")
+        List<ConsumoAguaComparativoMesDTO> consumoAguaComparativoAnual,
+
+        @Schema(description = "Disponibilidad de Constancia de No Adeudo para acceso rápido")
+        EstadoConstanciaResumenDTO estadoConstanciaNoAdeudo,
+
         @Schema(description = "Habitantes y vinculaciones activas en la vivienda")
         List<UsuarioCasaResponseDTO> habitantes,
 
@@ -44,9 +59,15 @@ public record DashboardResidenteDTO(
         @Schema(description = "Serie de tiempo anual de pagos para gráfica mensual")
         List<HistorialPagoMesDTO> historialPagosAnual,
 
-        @Schema(description = "Serie de tiempo histórica de consumo de agua en m3")
+        @Schema(description = "Últimas 12 lecturas aprobadas de agua de la vivienda")
         List<HistorialConsumoAguaMesDTO> historialConsumoAgua,
 
-        @Schema(description = "Próximas reservaciones de áreas comunes de la casa")
-        List<ReservaAmenidadResponseDTO> proximasReservas
+        @Schema(description = "Próximas reservaciones aprobadas/vigentes de la vivienda")
+        List<ReservaAmenidadResponseDTO> proximasReservas,
+
+        @Schema(description = "Calendario comunitario de próximos eventos en amenidades del condominio (sin PII)")
+        List<EventoCalendarioAmenidadDTO> calendarioAmenidadesProximas,
+
+        @Schema(description = "Últimos documentos oficiales públicos publicados por el condominio")
+        List<DocumentoCondominioDTO> documentosRecientes
 ) {}

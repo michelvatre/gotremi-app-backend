@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="es">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="'Estado de Cuenta Condominio - ' + ${periodoTexto}">Estado de Cuenta del Condominio</title>
+    <style>
+        @page {
+            size: letter portrait;
+            margin: 12mm 14mm 15mm 14mm;
+            @bottom-right {
+                content: "Página " counter(page) " de " counter(pages);
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #8c9ba8;
+            }
+            @bottom-left {
+                content: "Reporte de Transparencia Financiera • Plataforma Gotremi";
+                font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+                font-size: 8pt;
+                color: #8c9ba8;
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            color: #133842;
+            background-color: #ffffff;
+            font-size: 8.5pt;
+            line-height: 1.38;
+        }
+
+        .header-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+            border-bottom: 2px solid #20535e;
+            padding-bottom: 8px;
+        }
+
+        .logo-cell {
+            width: 58px;
+            vertical-align: middle;
+            padding-bottom: 8px;
+        }
+
+        .logo-img {
+            max-width: 50px;
+            max-height: 44px;
+            object-fit: contain;
+        }
+
+        .monogram {
+            width: 42px;
+            height: 42px;
+            background-color: #20535e;
+            color: #ffffff;
+            font-size: 18pt;
+            font-weight: bold;
+            text-align: center;
+            line-height: 42px;
+            border-radius: 6px;
+        }
+
+        .title-cell {
+            vertical-align: middle;
+            padding-left: 8px;
+            padding-bottom: 8px;
+        }
+
+        .condo-name {
+            font-size: 12pt;
+            font-weight: bold;
+            color: #20535e;
+        }
+
+        .report-title {
+            font-size: 9.5pt;
+            color: #475569;
+            margin-top: 2px;
+        }
+
+        .meta-cell {
+            text-align: right;
+            vertical-align: middle;
+            padding-bottom: 8px;
+            font-size: 8pt;
+            color: #475569;
+        }
+
+        .periodo-pill {
+            display: inline-block;
+            background-color: #e6f2f4;
+            color: #20535e;
+            font-weight: bold;
+            padding: 3px 8px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+        }
+
+        .kpi-table {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 6px 0;
+            margin: 0 -6px 14px -6px;
+        }
+
+        .kpi-card {
+            width: 25%;
+            background-color: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            padding: 8px 10px;
+        }
+
+        .kpi-card-highlight {
+            background-color: #f0f9fa;
+            border: 1px solid #20535e;
+        }
+
+        .kpi-label {
+            font-size: 7.2pt;
+            text-transform: uppercase;
+            color: #64748b;
+            letter-spacing: 0.4px;
+            margin-bottom: 3px;
+        }
+
+        .kpi-value {
+            font-size: 11.5pt;
+            font-weight: bold;
+            color: #0f172a;
+        }
+
+        .kpi-positive {
+            color: #0f766e;
+        }
+
+        .kpi-negative {
+            color: #b91c1c;
+        }
+
+        .section-title {
+            font-size: 9.5pt;
+            font-weight: bold;
+            color: #20535e;
+            margin: 12px 0 6px 0;
+            border-left: 3px solid #20535e;
+            padding-left: 7px;
+        }
+
+        .section-note {
+            font-size: 7.5pt;
+            color: #64748b;
+            margin-bottom: 6px;
+        }
+
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 12px;
+        }
+
+        table.data-table th {
+            background-color: #20535e;
+            color: #ffffff;
+            text-align: left;
+            font-size: 7.5pt;
+            padding: 6px 6px;
+            text-transform: uppercase;
+        }
+
+        table.data-table th.num,
+        table.data-table td.num {
+            text-align: right;
+        }
+
+        table.data-table th.center,
+        table.data-table td.center {
+            text-align: center;
+        }
+
+        table.data-table td {
+            padding: 5px 6px;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 8pt;
+        }
+
+        table.data-table tr:nth-child(even) td {
+            background-color: #f8fafc;
+        }
+
+        table.data-table tr.total-row td {
+            background-color: #eef6f7;
+            font-weight: bold;
+            border-top: 1.5px solid #20535e;
+            border-bottom: 1.5px solid #20535e;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 7pt;
+            font-weight: bold;
+        }
+
+        .badge-ok {
+            background-color: #dcfce7;
+            color: #166534;
+        }
+
+        .badge-warn {
+            background-color: #fef3c7;
+            color: #92400e;
+        }
+
+        .badge-danger {
+            background-color: #fee2e2;
+            color: #991b1b;
+        }
+
+        .empty-box {
+            padding: 10px;
+            background-color: #f8fafc;
+            border: 1px dashed #cbd5e1;
+            color: #64748b;
+            font-size: 8pt;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+
+<table class="header-table">
+    <tr>
+        <td class="logo-cell">
+            <img th:if="${logoBase64 != null and !#strings.isEmpty(logoBase64)}"
+                 th:src="${logoBase64}"
+                 alt="Logo"
+                 class="logo-img"/>
+            <div th:if="${logoBase64 == null or #strings.isEmpty(logoBase64)}"
+                 class="monogram"
+                 th:text="${condominioInicial}">C</div>
+        </td>
+        <td class="title-cell">
+            <div class="condo-name" th:text="${condominioNombre}">Condominio Residencial</div>
+            <div class="report-title" th:text="${tituloReporte}">ESTADO DE CUENTA FINANCIERO DEL CONDOMINIO</div>
+        </td>
+        <td class="meta-cell">
+            <div class="periodo-pill" th:text="${periodoTexto}">Diciembre 2026</div>
+            <div th:text="'Emitido: ' + ${fechaEmision}">Emitido: 16/12/2026</div>
+        </td>
+    </tr>
+</table>
+
+<table class="kpi-table">
+    <tr>
+        <td class="kpi-card kpi-card-highlight">
+            <div class="kpi-label">Saldo Global en Caja</div>
+            <div class="kpi-value kpi-positive" th:text="${saldoCajaGlobalFmt}">$0.00</div>
+            <div style="font-size: 6.8pt; color: #475569; margin-top: 3px;">
+                Banco: <span th:text="${saldoBancoFmt}">$0.00</span> | Caja Chica: <span th:text="${saldoCajaChicaFmt}">$0.00</span>
+            </div>
+        </td>
+        <td class="kpi-card">
+            <div class="kpi-label">Ingresos del Período</div>
+            <div class="kpi-value kpi-positive" th:text="${ingresosPeriodoFmt}">$0.00</div>
+        </td>
+        <td class="kpi-card">
+            <div class="kpi-label">Egresos del Período</div>
+            <div class="kpi-value kpi-negative" th:text="${egresosPeriodoFmt}">$0.00</div>
+        </td>
+        <td class="kpi-card">
+            <div class="kpi-label">Balance del Período</div>
+            <div class="kpi-value" th:text="${balancePeriodoFmt}">$0.00</div>
+        </td>
+    </tr>
+</table>
+
+<div class="section-title">1. Cumplimiento Financiero por Unidad Privativa</div>
+<div class="section-note">Detalle de cargos pagados del período y saldo pendiente vigente por número de vivienda (sin datos personales).</div>
+
+<div th:if="${#lists.isEmpty(unidades)}" class="empty-box">
+    No hay unidades residenciales activas registradas para este período.
+</div>
+
+<table th:if="${!#lists.isEmpty(unidades)}" class="data-table">
+    <thead>
+    <tr>
+        <th>Unidad</th>
+        <th class="num">Mtto. Pagado</th>
+        <th class="num">Agua Pagada</th>
+        <th class="num">Multas / Otros</th>
+        <th class="num">Total Pagado</th>
+        <th class="num">Adeudo Vigente</th>
+        <th class="center">Estatus</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="u : ${unidades}">
+        <td th:text="${u.numeroCasa}">Casa 1</td>
+        <td class="num" th:text="${u.mttoPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${u.aguaPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${u.otrosPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${u.totalPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${u.adeudoVigenteFmt}">$0.00</td>
+        <td class="center">
+            <span th:if="${u.estatus == 'AL_CORRIENTE'}" class="badge badge-ok">AL CORRIENTE</span>
+            <span th:if="${u.estatus == 'CON_ADEUDO'}" class="badge badge-warn">CON ADEUDO</span>
+            <span th:if="${u.estatus == 'MOROSO'}" class="badge badge-danger">MOROSO</span>
+        </td>
+    </tr>
+    <tr class="total-row">
+        <td>TOTALES CONSOLIDADOS</td>
+        <td class="num" th:text="${totalMttoPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${totalAguaPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${totalOtrosPagadoFmt}">$0.00</td>
+        <td class="num" th:text="${totalPagadoUnidadesFmt}">$0.00</td>
+        <td class="num" th:text="${totalAdeudoUnidadesFmt}">$0.00</td>
+        <td class="center">-</td>
+    </tr>
+    </tbody>
+</table>
+
+<div class="section-title">2. Desglose de Egresos del Condominio por Categoría</div>
+<div th:if="${#lists.isEmpty(egresosPorCategoria)}" class="empty-box">
+    No se registraron egresos en caja durante este período.
+</div>
+<table th:if="${!#lists.isEmpty(egresosPorCategoria)}" class="data-table">
+    <thead>
+    <tr>
+        <th>Categoría de Gasto</th>
+        <th class="center">Movimientos</th>
+        <th class="num">% del Total</th>
+        <th class="num">Importe</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="cat : ${egresosPorCategoria}">
+        <td th:text="${cat.categoria}">MANTENIMIENTO</td>
+        <td class="center" th:text="${cat.cantidadMovimientos}">1</td>
+        <td class="num" th:text="${cat.porcentajeFmt}">50.00%</td>
+        <td class="num" th:text="${cat.montoFmt}">$0.00</td>
+    </tr>
+    </tbody>
+</table>
+
+<div th:if="${esAnual}">
+    <div class="section-title">3. Flujo Mensual Consolidado (Ingresos vs Egresos)</div>
+    <table class="data-table">
+        <thead>
+        <tr>
+            <th>Mes</th>
+            <th class="num">Ingresos</th>
+            <th class="num">Egresos</th>
+            <th class="num">Balance Neto</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="fm : ${flujoMensual}">
+            <td th:text="${fm.mes}">Enero</td>
+            <td class="num" th:text="${fm.ingresosFmt}">$0.00</td>
+            <td class="num" th:text="${fm.egresosFmt}">$0.00</td>
+            <td class="num" th:text="${fm.balanceFmt}">$0.00</td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+<div th:if="${!esAnual}">
+    <div class="section-title">3. Detalle de Egresos del Mes</div>
+    <div th:if="${#lists.isEmpty(detalleEgresosMes)}" class="empty-box">
+        No hay movimientos de egreso detallados para este mes.
+    </div>
+    <table th:if="${!#lists.isEmpty(detalleEgresosMes)}" class="data-table">
+        <thead>
+        <tr>
+            <th>Fecha</th>
+            <th>Categoría</th>
+            <th>Concepto / Descripción</th>
+            <th class="num">Monto</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="mov : ${detalleEgresosMes}">
+            <td th:text="${mov.fecha}">10/12/2026</td>
+            <td th:text="${mov.categoria}">VIGILANCIA</td>
+            <td th:text="${mov.concepto}">Pago mensual caseta</td>
+            <td class="num" th:text="${mov.montoFmt}">$0.00</td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+</body>
+</html>

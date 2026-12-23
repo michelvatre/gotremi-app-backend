@@ -30,8 +30,21 @@ public record AprobacionLecturasPeriodoRequestDTO(
         LocalDate fechaEmision,
 
         @Schema(description = "Si es true, permite aprobar aun si faltan casas por capturar", defaultValue = "false")
-        Boolean permitirAprobacionParcial
+        Boolean permitirAprobacionParcial,
+
+        @Schema(description = "Si es true, aprueba las lecturas solo como registro histórico/gráficas sin generar CargoCasa ni cobrar a residentes", defaultValue = "false")
+        Boolean soloRegistroHistorico
 ) {
+    public AprobacionLecturasPeriodoRequestDTO(
+            Integer periodoAnio,
+            Integer periodoMes,
+            Integer diasParaVencimiento,
+            LocalDate fechaEmision,
+            Boolean permitirAprobacionParcial
+    ) {
+        this(periodoAnio, periodoMes, diasParaVencimiento, fechaEmision, permitirAprobacionParcial, false);
+    }
+
     public Integer getDiasParaVencimiento() {
         return diasParaVencimiento != null ? diasParaVencimiento : 15;
     }

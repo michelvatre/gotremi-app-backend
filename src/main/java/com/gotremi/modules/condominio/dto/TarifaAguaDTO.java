@@ -1,5 +1,7 @@
 package com.gotremi.modules.condominio.dto;
 
+import com.gotremi.modules.condominio.enums.ModoCalculoTarifaAgua;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -34,6 +36,22 @@ public class TarifaAguaDTO {
     @Digits(integer = 8, fraction = 2, message = "La cuota fija debe tener máximo 2 decimales")
     @Builder.Default
     private BigDecimal cuotaFijaMantenimiento = BigDecimal.ZERO;
+
+    @DecimalMin(value = "0.00", message = "La cuota de alcantarillado debe ser mayor o igual a 0")
+    @Digits(integer = 8, fraction = 2, message = "La cuota de alcantarillado debe tener máximo 2 decimales")
+    @Builder.Default
+    @Schema(description = "Cuota fija mensual por servicio de alcantarillado", example = "32.33")
+    private BigDecimal cuotaAlcantarillado = BigDecimal.ZERO;
+
+    @DecimalMin(value = "0.00", message = "La cuota de saneamiento debe ser mayor o igual a 0")
+    @Digits(integer = 8, fraction = 2, message = "La cuota de saneamiento debe tener máximo 2 decimales")
+    @Builder.Default
+    @Schema(description = "Cuota fija mensual por servicio de saneamiento", example = "38.10")
+    private BigDecimal cuotaSaneamiento = BigDecimal.ZERO;
+
+    @Builder.Default
+    @Schema(description = "Modo de cálculo tarifario: ESCALONADO (bloques) o PERDIDA_SUBSIDIO (si rebasa el límite todo el consumo se cobra a tarifa excedente)", example = "PERDIDA_SUBSIDIO")
+    private ModoCalculoTarifaAgua modoCalculo = ModoCalculoTarifaAgua.ESCALONADO;
 
     @DecimalMin(value = "0.00", message = "El precio por m3 excedente debe ser mayor o igual a 0")
     @Digits(integer = 8, fraction = 2, message = "El precio excedente debe tener máximo 2 decimales")

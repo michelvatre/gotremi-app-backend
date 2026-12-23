@@ -1,5 +1,6 @@
 package com.gotremi.modules.condominio.dto;
 
+import com.gotremi.modules.condominio.enums.FondoCaja;
 import com.gotremi.modules.condominio.enums.TipoMovimientoCaja;
 import lombok.*;
 
@@ -16,6 +17,9 @@ public class MovimientoCajaResponseDTO {
 
     private UUID id;
     private TipoMovimientoCaja tipoMovimiento;
+    private FondoCaja fondo;
+    private Boolean esTraspaso;
+    private UUID traspasoGrupoId;
     private String categoria;
     private String concepto;
     private BigDecimal monto;

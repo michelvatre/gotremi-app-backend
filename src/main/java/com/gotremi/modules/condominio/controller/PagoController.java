@@ -72,10 +72,11 @@ public class PagoController {
 
         @PostMapping("/offline")
         @PreAuthorize("hasAuthority('registro_pago:create')")
-        @Operation(summary = "Registrar comprobante de pago offline (SPEI, Ventanilla, Efectivo)", description = "Permite al residente o administrador registrar una transferencia SPEI o pago manual con comprobante para su posterior conciliación.", security = @SecurityRequirement(name = "BearerAuth"))
+        @Operation(summary = "Registrar comprobante de pago offline (SPEI, Ventanilla, Efectivo)", description = "Permite al residente o administrador registrar una transferencia SPEI o depósito en ventanilla (con comprobante obligatorio) para conciliación, o al administrador registrar un pago en efectivo (comprobante opcional, conciliado automáticamente).", security = @SecurityRequirement(name = "BearerAuth"))
         @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
                         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Pago registrado exitosamente"),
-                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Datos de comprobante o monto inválidos", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class)))
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Datos de comprobante, cargos o monto inválidos", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class))),
+                        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Sin permisos para registrar efectivo administrativo o operar sobre la vivienda", content = @Content(schema = @Schema(implementation = ErrorNotificationResponse.class)))
         })
         public ResponseEntity<ApiResponse<PagoResponseDTO>> registrarPagoOffline(
                         @Valid @RequestBody PagoOfflineRequestDTO requestDTO,
@@ -84,13 +85,19 @@ public class PagoController {
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
                 UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+                boolean esAdmin = authentication != null && authentication.getAuthorities().stream()
+                                .anyMatch(a -> "admin_pago_conciliar:update".equals(a.getAuthority()));
 
-                PagoResponseDTO response = pagoService.registrarPagoOffline(requestDTO, tenantId, usuarioId);
+                PagoResponseDTO response = pagoService.registrarPagoOffline(requestDTO, tenantId, usuarioId, esAdmin);
+
+                String msg = response.getEstatusPago() == EstatusPago.APROBADO
+                                ? "Pago en efectivo registrado y conciliado exitosamente."
+                                : "Pago offline registrado exitosamente. En espera de conciliación.";
 
                 return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(
                                 response,
                                 CondominioErrorCode.SUCCESS_PAGO.getCodError(),
-                                "Pago offline registrado exitosamente. En espera de conciliación."));
+                                msg));
         }
 
         @PutMapping("/{pagoId}/conciliar")

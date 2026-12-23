@@ -1,5 +1,7 @@
 package com.gotremi;
 
+import com.gotremi.core.notification.service.NotificationService;
+import net.javacrumbs.shedlock.core.LockProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -15,6 +17,12 @@ class GotremiApplicationTests {
 
     @MockitoBean
     private DataSource dataSource;
+
+    @MockitoBean
+    private LockProvider lockProvider;
+
+    @MockitoBean
+    private NotificationService notificationService;
 
     @Test
     void contextLoads() {

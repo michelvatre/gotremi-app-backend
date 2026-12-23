@@ -2,6 +2,7 @@ package com.gotremi.core.security;
 
 import com.gotremi.core.config.CorsProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -27,6 +28,9 @@ public class SecurityConfig {
     private final RestAccessDeniedHandler restAccessDeniedHandler;
     private final CorsProperties corsProperties;
 
+    @Value("${springdoc.swagger-ui.enabled:true}")
+    private boolean swaggerEnabled;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -42,19 +46,28 @@ public class SecurityConfig {
                 )
 
                 // Reglas de Autorización Deny-By-Default
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(
+                .authorizeHttpRequests(auth -> {
+                        auth.requestMatchers(
                                 "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness",
                                 "/actuator/info",
-                                "/v3/api-docs/**",
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
                                 "/api/v1/core/files/public/**",
                                 "/api/v1/condominio/public/webhooks/**",
+                                "/api/v1/condominio/public/constancias/verificar/**",
                                 "/ws-notifications/**"
-                        ).permitAll()
-                        .anyRequest().authenticated()
-                )
+                        ).permitAll();
+
+                        if (swaggerEnabled) {
+                                auth.requestMatchers(
+                                        "/v3/api-docs/**",
+                                        "/swagger-ui/**",
+                                        "/swagger-ui.html"
+                                ).permitAll();
+                        }
+
+                        auth.anyRequest().authenticated();
+                })
 
                 // OAuth2 Resource Server con conversión de JWT y manejadores homologados
                 .oauth2ResourceServer(oauth2 -> oauth2

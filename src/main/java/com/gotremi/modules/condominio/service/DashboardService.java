@@ -10,4 +10,6 @@ public interface DashboardService {
     DashboardResidenteDTO obtenerDashboardResidente(UUID casaId, Integer anio, String tenantId, UUID usuarioId);
 
     DashboardAdminDTO obtenerDashboardAdmin(Integer anio, Integer mes, String tenantId);
+
+    byte[] generarPdfEstadoCuentaCondominio(Integer anio, Integer mes, String tenantId);
 }

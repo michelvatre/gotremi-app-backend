@@ -1,0 +1,27 @@
+{
+  "properties": [
+    {
+      "name": "app.security.crypto.secret-key",
+      "type": "java.lang.String",
+      "description": "Llave secreta AES-256-GCM para cifrado de credenciales sensibles (pasarelas de pago)."
+    },
+    {
+      "name": "app.services.auth-server-url",
+      "type": "java.lang.String",
+      "description": "URL base del microservicio OAuth2 para llamadas internas M2M.",
+      "defaultValue": "http://localhost:8080"
+    },
+    {
+      "name": "app.services.connect-timeout-ms",
+      "type": "java.lang.Integer",
+      "description": "Timeout de conexión HTTP en milisegundos hacia el microservicio OAuth2.",
+      "defaultValue": 3000
+    },
+    {
+      "name": "app.services.read-timeout-ms",
+      "type": "java.lang.Integer",
+      "description": "Timeout de lectura HTTP en milisegundos hacia el microservicio OAuth2.",
+      "defaultValue": 5000
+    }
+  ]
+}

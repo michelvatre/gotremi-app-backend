@@ -33,10 +33,34 @@ public class ReservaAmenidadResponseDTO {
     private EstatusReserva estatus;
     private UUID aprobadoPorUsuarioId;
     private OffsetDateTime fechaAprobacion;
+    private String motivoRechazoCancelacion;
+    private Boolean puedeCancelar;
     private OffsetDateTime createdAt;
 
     public static ReservaAmenidadResponseDTO fromEntity(com.gotremi.modules.condominio.entity.ReservaAmenidadEntity entity) {
+        return fromEntity(entity, null, false);
+    }
+
+    /**
+     * Construye el DTO calculando el permiso contextual de cancelación (puedeCancelar)
+     * para el usuario autenticado (regla Opción A: Admin en cualquier estado vigente;
+     * Residente únicamente sobre sus propias solicitudes en PENDIENTE_APROBACION).
+     */
+    public static ReservaAmenidadResponseDTO fromEntity(
+            com.gotremi.modules.condominio.entity.ReservaAmenidadEntity entity,
+            UUID usuarioActualId,
+            boolean esAdmin) {
         if (entity == null) return null;
+        EstatusReserva estatus = entity.getEstatus();
+        boolean esCancelableEstado = estatus != null
+                && estatus != EstatusReserva.CANCELADA
+                && estatus != EstatusReserva.RECHAZADA;
+        boolean puedeCancelar = esCancelableEstado && (
+                esAdmin || (estatus == EstatusReserva.PENDIENTE_APROBACION
+                        && usuarioActualId != null
+                        && usuarioActualId.equals(entity.getUsuarioSolicitanteId()))
+        );
+
         return ReservaAmenidadResponseDTO.builder()
                 .id(entity.getId())
                 .amenidadId(entity.getAmenidad() != null ? entity.getAmenidad().getId() : null)
@@ -52,9 +76,11 @@ public class ReservaAmenidadResponseDTO {
                 .depositoGarantia(entity.getDepositoGarantia())
                 .montoTotal(entity.getMontoTotal())
                 .cargoCasaId(entity.getCargoCasaId())
-                .estatus(entity.getEstatus())
+                .estatus(estatus)
                 .aprobadoPorUsuarioId(entity.getAprobadoPorUsuarioId())
                 .fechaAprobacion(entity.getFechaAprobacion())
+                .motivoRechazoCancelacion(entity.getMotivoRechazoCancelacion())
+                .puedeCancelar(puedeCancelar)
                 .createdAt(entity.getCreatedAt())
                 .build();
     }

@@ -1,5 +1,6 @@
 package com.gotremi.modules.condominio.entity;
 
+import com.gotremi.modules.condominio.enums.FondoCaja;
 import com.gotremi.modules.condominio.enums.TipoMovimientoCaja;
 import jakarta.persistence.*;
 import lombok.*;
@@ -32,6 +33,18 @@ public class MovimientoCajaCondominioEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "tipo_movimiento", nullable = false, length = 10)
     private TipoMovimientoCaja tipoMovimiento;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fondo", nullable = false, length = 20)
+    @Builder.Default
+    private FondoCaja fondo = FondoCaja.BANCO;
+
+    @Column(name = "es_traspaso", nullable = false)
+    @Builder.Default
+    private Boolean esTraspaso = false;
+
+    @Column(name = "traspaso_grupo_id")
+    private UUID traspasoGrupoId;
 
     @Column(name = "categoria", nullable = false, length = 50)
     private String categoria;

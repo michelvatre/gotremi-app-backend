@@ -66,6 +66,10 @@ public class CasaEntity {
     @Column(name = "estatus", nullable = false, length = 20)
     private EstatusCasa estatus;
 
+    @Column(name = "es_area_comun", nullable = false)
+    @Builder.Default
+    private Boolean esAreaComun = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -101,6 +105,9 @@ public class CasaEntity {
         }
         if (this.estatus == null) {
             this.estatus = EstatusCasa.ACTIVA;
+        }
+        if (this.esAreaComun == null) {
+            this.esAreaComun = false;
         }
     }
 

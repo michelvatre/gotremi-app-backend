@@ -1,6 +1,9 @@
 package com.gotremi.modules.condominio.service.impl;
 
+import com.gotremi.core.notification.service.NotificationService;
+import com.gotremi.core.pdf.dto.TenantBrandingDTO;
 import com.gotremi.core.pdf.service.PdfGeneratorService;
+import com.gotremi.core.pdf.service.TenantBrandingService;
 import com.gotremi.modules.condominio.dto.CargoCasaResponseDTO;
 import com.gotremi.modules.condominio.dto.EstadoCuentaCasaDTO;
 import com.gotremi.modules.condominio.dto.SaldoAbonoRequestDTO;
@@ -27,9 +30,14 @@ import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.exception.CondominioException;
 import com.gotremi.modules.condominio.repository.CargoCasaRepository;
 import com.gotremi.modules.condominio.repository.CasaRepository;
+import com.gotremi.modules.condominio.repository.ConstanciaNoAdeudoConfigRepository;
+import com.gotremi.modules.condominio.repository.ConstanciaNoAdeudoRepository;
+import com.gotremi.modules.condominio.repository.MultaRepository;
 import com.gotremi.modules.condominio.repository.PagoDetalleCargoRepository;
 import com.gotremi.modules.condominio.repository.PagoRepository;
+import com.gotremi.modules.condominio.repository.ReservaAmenidadRepository;
 import com.gotremi.modules.condominio.repository.SaldoCasaMovimientoRepository;
+import com.gotremi.modules.condominio.repository.SolicitudDispositivoRepository;
 import com.gotremi.modules.condominio.repository.UsuarioCasaRepository;
 import com.gotremi.modules.condominio.service.SaldoCasaService;
 import lombok.RequiredArgsConstructor;
@@ -66,8 +74,15 @@ public class SaldoCasaServiceImpl implements SaldoCasaService {
     private final CargoCasaRepository cargoCasaRepository;
     private final UsuarioCasaRepository usuarioCasaRepository;
     private final PdfGeneratorService pdfGeneratorService;
+    private final TenantBrandingService tenantBrandingService;
     private final PagoRepository pagoRepository;
     private final PagoDetalleCargoRepository pagoDetalleCargoRepository;
+    private final MultaRepository multaRepository;
+    private final SolicitudDispositivoRepository solicitudDispositivoRepository;
+    private final NotificationService notificationService;
+    private final ReservaAmenidadRepository reservaAmenidadRepository;
+    private final ConstanciaNoAdeudoRepository constanciaNoAdeudoRepository;
+    private final ConstanciaNoAdeudoConfigRepository constanciaNoAdeudoConfigRepository;
 
     private static final String FIELD_FECHA_MOVIMIENTO = "fechaMovimiento";
     private static final ZoneId ZONA_HORARIA_CONDOMINIO = ZoneId.of("America/Mexico_City");
@@ -659,6 +674,11 @@ public class SaldoCasaServiceImpl implements SaldoCasaService {
                 cargo.setFechaPagoCompleto(now);
                 cargo.setUpdatedBy(usuarioEjecutor);
                 cargoCasaRepository.save(cargo);
+                MultaServiceImpl.sincronizarMultaPagadaSiAplica(multaRepository, cargo, usuarioEjecutor);
+                AccesoDispositivoServiceImpl.sincronizarSolicitudPagadaSiAplica(solicitudDispositivoRepository, notificationService, cargo, usuarioEjecutor);
+                AmenidadServiceImpl.sincronizarReservaPagadaSiAplica(reservaAmenidadRepository, notificationService, cargo, usuarioEjecutor);
+                ConstanciaNoAdeudoServiceImpl.sincronizarConstanciaPagadaSiAplica(
+                        constanciaNoAdeudoRepository, constanciaNoAdeudoConfigRepository, notificationService, cargo, usuarioEjecutor);
 
                 UUID pagoId = registrarPagoConSaldoAFavor(casa, cargo, pendiente, now, usuarioEjecutor);
 
@@ -685,6 +705,7 @@ public class SaldoCasaServiceImpl implements SaldoCasaService {
                 cargo.setEstatus(EstatusCargo.PAGADO_PARCIAL);
                 cargo.setUpdatedBy(usuarioEjecutor);
                 cargoCasaRepository.save(cargo);
+                MultaServiceImpl.sincronizarMultaPagadaSiAplica(multaRepository, cargo, usuarioEjecutor);
 
                 UUID pagoId = registrarPagoConSaldoAFavor(casa, cargo, aplicado, now, usuarioEjecutor);
 
@@ -848,8 +869,14 @@ public class SaldoCasaServiceImpl implements SaldoCasaService {
                 : (casa.getTotalAdeudo() != null ? casa.getTotalAdeudo() : BigDecimal.ZERO);
 
         log.debug("Paso 3/4 - Construyendo contexto de variables para renderizado Thymeleaf.");
+        TenantBrandingDTO branding = tenantBrandingService != null
+                ? tenantBrandingService.obtenerBranding(tenantId)
+                : TenantBrandingDTO.DEFAULT;
+
         Map<String, Object> variables = new HashMap<>();
         variables.put("tenantId", tenantId);
+        variables.put("condominioNombre", branding.condominioNombre());
+        variables.put("logoBase64", branding.logoBase64());
         variables.put("casa", casa);
         variables.put("periodoTexto", periodoTexto);
         variables.put("fechaEmision", now.format(PDF_DATE_FORMATTER));

@@ -3,6 +3,7 @@ package com.gotremi.modules.condominio.scheduler;
 import com.gotremi.modules.condominio.service.EmisionAutomaticaCargosService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,6 +22,7 @@ public class BillingRecurrenteScheduler {
      * Tarea programada diaria: corre a las 02:00 AM (parametrizable en application.yml).
      */
     @Scheduled(cron = "${condominio.billing.cron:0 0 2 * * *}")
+    @SchedulerLock(name = "billing_recurrente", lockAtMostFor = "25m", lockAtLeastFor = "2m")
     public void ejecutarEmisionRecurrenteProgramada() {
         log.info("⏰ [Scheduler Billing] Disparando escáner programado de cuotas y cargos recurrentes.");
         try {
@@ -36,6 +38,7 @@ public class BillingRecurrenteScheduler {
      * Si el servidor estuvo apagado durante la hora programada, evalúa y emite las cuotas pendientes del período.
      */
     @EventListener(ApplicationReadyEvent.class)
+    @SchedulerLock(name = "billing_recurrente", lockAtMostFor = "25m", lockAtLeastFor = "2m")
     public void ejecutarCatchUpAlIniciarServidor() {
         log.info("🚀 [Startup Billing Catch-Up] Verificando consistencia de cargos recurrentes del período actual...");
         try {

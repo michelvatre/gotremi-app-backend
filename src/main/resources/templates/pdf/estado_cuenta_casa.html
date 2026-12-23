@@ -6,52 +6,87 @@
     <style>
         @page {
             size: letter portrait;
-            margin: 15mm 15mm 20mm 15mm;
+            margin: 12mm 14mm 16mm 14mm;
             @bottom-right {
                 content: "Página " counter(page) " de " counter(pages);
                 font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
                 font-size: 8pt;
-                color: #64748b;
+                color: #8c9ba8;
             }
             @bottom-left {
-                content: "Gotremi Residencial • Plataforma de Administración y Transparencia";
+                content: "Administración Residencial • Plataforma Gotremi";
                 font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
                 font-size: 8pt;
-                color: #94a3b8;
+                color: #8c9ba8;
             }
         }
 
-        body {
-            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-            color: #1e293b;
-            font-size: 9.5pt;
-            line-height: 1.4;
+        * {
+            box-sizing: border-box;
             margin: 0;
             padding: 0;
         }
 
+        body {
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            color: #133842;
+            background-color: #ffffff;
+            font-size: 9pt;
+            line-height: 1.4;
+        }
+
+        /* CABECERA UNIFICADA (EXECUTIVE TEAL) */
         .header-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 20px;
-            border-bottom: 2px solid #0f172a;
-            padding-bottom: 12px;
+            margin-bottom: 16px;
+            border-bottom: 2px solid #20535e;
+        }
+
+        .header-table td {
+            padding-bottom: 10px;
+            vertical-align: middle;
+        }
+
+        .brand-wrap-table {
+            border-collapse: collapse;
+        }
+
+        .brand-wrap-table td {
+            padding: 0;
+            vertical-align: middle;
+        }
+
+        .brand-logo-img {
+            height: 34px;
+            width: auto;
+            max-width: 82px;
+            display: block;
+        }
+
+        .brand-monogram {
+            width: 36px;
+            height: 36px;
+            border-radius: 18px;
+            background-color: #20535e;
+            color: #ffffff;
+            font-size: 12pt;
+            font-weight: 700;
+            text-align: center;
+            line-height: 36px;
         }
 
         .header-logo {
-            font-size: 20pt;
+            font-size: 15pt;
             font-weight: 800;
-            color: #0f172a;
-            letter-spacing: -0.5px;
-        }
-
-        .header-logo span {
-            color: #2563eb;
+            color: #133842;
+            letter-spacing: -0.3px;
+            line-height: 1.15;
         }
 
         .header-subtitle {
-            font-size: 8.5pt;
-            color: #64748b;
+            font-size: 8pt;
+            color: #5a6e7c;
             margin-top: 2px;
         }
 
@@ -60,206 +95,227 @@
         }
 
         .doc-title {
-            font-size: 14pt;
-            font-weight: 700;
-            color: #0f172a;
+            font-size: 13pt;
+            font-weight: 800;
+            color: #133842;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.4px;
         }
 
-        .periodo-badge {
-            display: inline-block;
-            background-color: #eff6ff;
-            color: #1d4ed8;
-            border: 1px solid #bfdbfe;
-            padding: 3px 8px;
-            border-radius: 4px;
-            font-size: 9pt;
-            font-weight: 600;
-            margin-top: 4px;
-        }
-
-        /* Información de la Casa y Datos de Contacto */
+        /* FICHA DE UNIDAD RESIDENCIAL */
         .info-grid-table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
             background-color: #f8fafc;
-            border-radius: 6px;
             border: 1px solid #e2e8f0;
+            border-left: 4px solid #20535e;
+            border-radius: 6px;
+            page-break-inside: avoid;
         }
 
         .info-grid-table td {
-            padding: 10px 14px;
+            padding: 10px 13px;
             vertical-align: top;
         }
 
         .info-label {
-            font-size: 8pt;
+            font-size: 7.5pt;
             text-transform: uppercase;
-            color: #64748b;
-            font-weight: 600;
-            margin-bottom: 2px;
+            letter-spacing: 0.4px;
+            color: #5a6e7c;
+            font-weight: 700;
+            margin-bottom: 3px;
         }
 
         .info-value {
-            font-size: 11pt;
+            font-size: 10.5pt;
             font-weight: 700;
-            color: #0f172a;
+            color: #133842;
+            margin-bottom: 2px;
         }
 
         .info-subvalue {
-            font-size: 8.5pt;
-            color: #475569;
+            font-size: 8pt;
+            color: #5a6e7c;
+            line-height: 1.35;
         }
 
-        /* Tarjetas de Resumen Financiero */
+        .badge-unit-status {
+            display: inline-block;
+            background-color: #dcfce7;
+            color: #15803d;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 7.5pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+
+        /* TARJETAS KPI ALINEADAS */
         .summary-cards-table {
             width: 100%;
             border-collapse: separate;
             border-spacing: 8px 0;
-            margin-bottom: 22px;
+            margin-left: -8px;
+            margin-right: -8px;
+            margin-bottom: 18px;
+            page-break-inside: avoid;
         }
 
         .summary-card {
-            padding: 10px 12px;
+            width: 25%;
+            background-color: #ffffff;
+            border: 1px solid #e2e8f0;
             border-radius: 6px;
-            text-align: center;
+            padding: 9px 10px;
+            vertical-align: top;
+            text-align: left;
         }
 
-        .card-neutral {
-            background-color: #f1f5f9;
-            border: 1px solid #cbd5e1;
-        }
-
-        .card-success {
-            background-color: #f0fdf4;
-            border: 1px solid #bbf7d0;
-        }
-
-        .card-danger {
-            background-color: #fef2f2;
-            border: 1px solid #fecaca;
-        }
-
-        .card-info {
-            background-color: #f0f9ff;
-            border: 1px solid #bae6fd;
-        }
+        .card-danger { border-top: 3px solid #dc2626; }
+        .card-success { border-top: 3px solid #10b981; }
+        .card-neutral { border-top: 3px solid #20535e; }
+        .card-info { border-top: 3px solid #267482; }
 
         .card-title {
-            font-size: 7.5pt;
+            font-size: 7pt;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 3px;
+            letter-spacing: 0.4px;
+            color: #5a6e7c;
+            height: 20px;
+            line-height: 1.25;
+            margin-bottom: 4px;
         }
-
-        .card-neutral .card-title { color: #475569; }
-        .card-success .card-title { color: #166534; }
-        .card-danger .card-title { color: #991b1b; }
-        .card-info .card-title { color: #075985; }
 
         .card-amount {
             font-size: 13pt;
             font-weight: 800;
+            line-height: 1.1;
         }
 
-        .card-neutral .card-amount { color: #1e293b; }
-        .card-success .card-amount { color: #15803d; }
-        .card-danger .card-amount { color: #b91c1c; }
-        .card-info .card-amount { color: #0284c7; }
+        .card-danger .card-amount { color: #dc2626; }
+        .card-success .card-amount { color: #059669; }
+        .card-neutral .card-amount { color: #133842; }
+        .card-info .card-amount { color: #267482; }
 
-        /* Tablas de Datos */
+        /* TABLAS DE DATOS */
         .section-header {
-            font-size: 10pt;
-            font-weight: 700;
-            color: #0f172a;
-            border-bottom: 1.5px solid #cbd5e1;
-            padding-bottom: 4px;
-            margin-top: 14px;
-            margin-bottom: 8px;
+            font-size: 9pt;
+            font-weight: 800;
+            color: #133842;
+            margin-top: 12px;
+            margin-bottom: 6px;
             text-transform: uppercase;
-            letter-spacing: 0.3px;
+            letter-spacing: 0.4px;
         }
 
         .data-table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 16px;
+            border: 1px solid #e2e8f0;
+        }
+
+        .data-table thead {
+            display: table-header-group;
         }
 
         .data-table th {
-            background-color: #0f172a;
-            color: #ffffff;
-            font-size: 8pt;
+            background-color: #f4f7fa;
+            color: #5a6e7c;
+            font-size: 7.5pt;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.4px;
-            padding: 7px 8px;
+            padding: 8px 9px;
             text-align: left;
+            border-bottom: 2px solid #20535e;
         }
 
         .data-table td {
-            padding: 7px 8px;
+            padding: 7px 9px;
             border-bottom: 1px solid #e2e8f0;
             font-size: 8.5pt;
-            color: #334155;
+            color: #1e293b;
         }
 
-        .data-table tr:nth-child(even) td {
+        .data-table tbody tr:nth-child(even) td {
             background-color: #f8fafc;
+        }
+
+        .data-table tfoot td {
+            background-color: #f4f7fa;
+            padding: 8px 9px;
+            font-size: 8.5pt;
+            font-weight: 800;
+            color: #133842;
+            border-top: 1.5px solid #cbd5e1;
         }
 
         .text-right { text-align: right; }
         .text-center { text-align: center; }
 
-        /* Badges de Estado */
+        /* BADGES DE ESTADO */
         .status-badge {
             display: inline-block;
-            padding: 2px 6px;
+            padding: 2px 7px;
             border-radius: 4px;
-            font-size: 7.5pt;
+            font-size: 7pt;
             font-weight: 700;
             text-transform: uppercase;
+            letter-spacing: 0.3px;
         }
 
         .status-pagado { background-color: #dcfce7; color: #15803d; }
-        .status-pendiente { background-color: #fef9c3; color: #854d0e; }
+        .status-pendiente { background-color: #fef3c7; color: #92400e; }
         .status-vencido { background-color: #fee2e2; color: #b91c1c; }
-        .status-parcial { background-color: #e0e7ff; color: #3730a3; }
-        .status-abono { background-color: #dcfce7; color: #166534; }
-        .status-cargo { background-color: #fee2e2; color: #991b1b; }
+        .status-parcial { background-color: #d8ebed; color: #133842; }
+        .status-abono { background-color: #dcfce7; color: #15803d; }
+        .status-cargo { background-color: #fee2e2; color: #b91c1c; }
 
         .empty-row {
             text-align: center;
             font-style: italic;
-            color: #94a3b8;
-            padding: 12px;
+            color: #64748b;
+            background-color: #f8fafc;
+            padding: 14px 12px;
         }
 
         .legal-footer {
-            margin-top: 25px;
+            margin-top: 18px;
             padding-top: 10px;
             border-top: 1px solid #e2e8f0;
             font-size: 7.5pt;
             color: #64748b;
-            line-height: 1.3;
+            line-height: 1.35;
+            page-break-inside: avoid;
         }
     </style>
 </head>
 <body>
 
-    <!-- Cabecera Principal -->
+    <!-- Cabecera Principal Unificada -->
     <table class="header-table">
         <tr>
-            <td style="vertical-align: middle;">
-                <div class="header-logo">GOTREMI <span>RESIDENCIAL</span></div>
-                <div class="header-subtitle" th:text="'Administración de Condominios • ' + ${tenantId}">Administración de Condominio</div>
+            <td style="width: 60%;">
+                <table class="brand-wrap-table">
+                    <tr>
+                        <td style="padding-right: 10px;">
+                            <img th:if="${logoBase64 != null and !#strings.isEmpty(logoBase64)}" th:src="${logoBase64}" alt="Logo" class="brand-logo-img"/>
+                            <div th:unless="${logoBase64 != null and !#strings.isEmpty(logoBase64)}" class="brand-monogram" th:text="${#strings.toUpperCase(#strings.substring(condominioNombre != null and !#strings.isEmpty(condominioNombre) ? condominioNombre : 'G', 0, 1))}">G</div>
+                        </td>
+                        <td>
+                            <div class="header-logo" th:text="${condominioNombre != null and !#strings.isEmpty(condominioNombre) ? condominioNombre : 'Administración Residencial'}">Administración Residencial</div>
+                            <div class="header-subtitle">Administración de Condominios</div>
+                        </td>
+                    </tr>
+                </table>
             </td>
-            <td class="header-title-box" style="vertical-align: middle;">
+            <td class="header-title-box" style="width: 40%;">
                 <div class="doc-title">Estado de Cuenta</div>
-                <div class="periodo-badge" th:text="${periodoTexto}">Septiembre 2026</div>
             </td>
         </tr>
     </table>
@@ -267,20 +323,22 @@
     <!-- Información de la Unidad y Fecha de Emisión -->
     <table class="info-grid-table">
         <tr>
-            <td style="width: 35%;">
+            <td style="width: 40%;">
                 <div class="info-label">Unidad Residencial</div>
                 <div class="info-value" th:text="${casa.numeroIdentificador}">Casa 101</div>
                 <div class="info-subvalue" th:text="${casa.calleManzana != null ? casa.calleManzana : 'Área General'}">Av. Principal Manzana 3</div>
             </td>
-            <td style="width: 35%;">
+            <td style="width: 32%;">
                 <div class="info-label">Tipo de Unidad / Estatus</div>
                 <div class="info-value" th:text="${casa.tipoUnidad}">CASA</div>
-                <div class="info-subvalue" th:text="'Estatus: ' + ${casa.estatus}">Estatus: ACTIVA</div>
+                <div>
+                    <span class="badge-unit-status" th:text="${casa.estatus}">ACTIVA</span>
+                </div>
             </td>
-            <td style="width: 30%; text-align: right;">
+            <td style="width: 28%; text-align: right;">
                 <div class="info-label">Fecha de Corte / Emisión</div>
                 <div class="info-value" th:text="${fechaEmision}">29/09/2026</div>
-                <div class="info-subvalue" th:text="'Hora: ' + ${horaEmision}">21:30 hrs</div>
+                <div class="info-subvalue" th:text="'Hora: ' + ${horaEmision}">Hora: 21:30</div>
             </td>
         </tr>
     </table>
@@ -288,19 +346,19 @@
     <!-- Tarjetas de Resumen Financiero -->
     <table class="summary-cards-table">
         <tr>
-            <td class="summary-card card-danger" style="width: 25%;">
+            <td class="summary-card card-danger">
                 <div class="card-title">Total Adeudo Pendiente</div>
                 <div class="card-amount" th:text="'$' + ${#numbers.formatDecimal(totalAdeudo, 1, 'COMMA', 2, 'POINT')}">$1,200.00</div>
             </td>
-            <td class="summary-card card-success" style="width: 25%;">
+            <td class="summary-card card-success">
                 <div class="card-title">Saldo a Favor (Monedero)</div>
                 <div class="card-amount" th:text="'$' + ${#numbers.formatDecimal(saldoAFavor, 1, 'COMMA', 2, 'POINT')}">$500.00</div>
             </td>
-            <td class="summary-card card-neutral" style="width: 25%;">
+            <td class="summary-card card-neutral">
                 <div class="card-title">Cargos Facturados</div>
                 <div class="card-amount" th:text="'$' + ${#numbers.formatDecimal(totalCargosPeriodo, 1, 'COMMA', 2, 'POINT')}">$1,200.00</div>
             </td>
-            <td class="summary-card card-info" style="width: 25%;">
+            <td class="summary-card card-info">
                 <div class="card-title">Pagos / Abonos Aplicados</div>
                 <div class="card-amount" th:text="'$' + ${#numbers.formatDecimal(totalAbonosPeriodo, 1, 'COMMA', 2, 'POINT')}">$0.00</div>
             </td>
@@ -312,11 +370,11 @@
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 38%;">Concepto</th>
-                <th style="width: 14%;" class="text-center">Vencimiento</th>
-                <th style="width: 16%;" class="text-right">Monto Original</th>
-                <th style="width: 16%;" class="text-right">Pendiente</th>
-                <th style="width: 16%;" class="text-center">Estado</th>
+                <th style="width: 40%;">Concepto</th>
+                <th style="width: 15%;" class="text-center">Vencimiento</th>
+                <th style="width: 15%;" class="text-right">Monto Original</th>
+                <th style="width: 15%;" class="text-right">Pendiente</th>
+                <th style="width: 15%;" class="text-center">Estado</th>
             </tr>
         </thead>
         <tbody>
@@ -325,7 +383,7 @@
             </tr>
             <tr th:each="c : ${cargos}">
                 <td th:text="${c.concepto}">Mantenimiento Mensual Septiembre 2026</td>
-                <td class="text-center" th:text="${c.fechaVencimiento}">2026-09-10</td>
+                <td class="text-center" th:text="${c.fechaVencimiento != null ? #temporals.format(c.fechaVencimiento, 'dd/MM/yyyy') : '-'}">10/09/2026</td>
                 <td class="text-right" th:text="'$' + ${#numbers.formatDecimal(c.montoTotal, 1, 'COMMA', 2, 'POINT')}">$1,200.00</td>
                 <td class="text-right" style="font-weight: 700;" th:text="'$' + ${#numbers.formatDecimal(c.montoPendiente, 1, 'COMMA', 2, 'POINT')}">$1,200.00</td>
                 <td class="text-center">
@@ -333,6 +391,14 @@
                 </td>
             </tr>
         </tbody>
+        <tfoot th:if="${!#lists.isEmpty(cargos)}">
+            <tr>
+                <td colspan="2" class="text-right">Total del período</td>
+                <td class="text-right" th:text="'$' + ${#numbers.formatDecimal(totalCargosPeriodo, 1, 'COMMA', 2, 'POINT')}">$1,200.00</td>
+                <td class="text-right" style="color: #dc2626;" th:text="'$' + ${#numbers.formatDecimal(totalAdeudo, 1, 'COMMA', 2, 'POINT')}">$1,200.00</td>
+                <td></td>
+            </tr>
+        </tfoot>
     </table>
 
     <!-- Sección 2: Historial de Movimientos de Saldo / Amortizaciones -->
@@ -340,8 +406,8 @@
     <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 16%;">Fecha</th>
-                <th style="width: 14%;" class="text-center">Tipo</th>
+                <th style="width: 17%;">Fecha</th>
+                <th style="width: 13%;" class="text-center">Tipo</th>
                 <th style="width: 38%;">Motivo / Referencia</th>
                 <th style="width: 16%;" class="text-right">Monto</th>
                 <th style="width: 16%;" class="text-right">Saldo Resultante</th>
@@ -349,7 +415,7 @@
         </thead>
         <tbody>
             <tr th:if="${#lists.isEmpty(movimientos)}">
-                <td colspan="5" class="empty-row">No se registran movimientos en el historial para este período.</td>
+                <td colspan="5" class="empty-row">No se registran movimientos ni amortizaciones aplicados en este período.</td>
             </tr>
             <tr th:each="m : ${movimientos}">
                 <td th:text="${#temporals.format(m.fechaMovimiento, 'yyyy-MM-dd HH:mm')}">2026-09-01 10:30</td>

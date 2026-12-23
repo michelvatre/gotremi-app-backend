@@ -75,6 +75,9 @@ public class CatalogoConceptoEntity {
     @Column(name = "permite_solicitud_residente", nullable = false)
     private Boolean permiteSolicitudResidente;
 
+    @Column(name = "requiere_inventario", nullable = false)
+    private Boolean requiereInventario;
+
     @Column(name = "icono_url", columnDefinition = "TEXT")
     private String iconoUrl;
 
@@ -119,6 +122,9 @@ public class CatalogoConceptoEntity {
         }
         if (this.permiteSolicitudResidente == null) {
             this.permiteSolicitudResidente = false;
+        }
+        if (this.requiereInventario == null) {
+            this.requiereInventario = this.tipoCargo == TipoCargo.SOLICITUD_TAG;
         }
         if (this.activo == null) {
             this.activo = true;

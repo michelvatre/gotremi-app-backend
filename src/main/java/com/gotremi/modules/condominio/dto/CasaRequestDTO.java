@@ -39,5 +39,19 @@ public record CasaRequestDTO(
         String numeroMedidorAgua,
 
         @Schema(description = "Estado operativo de la casa", example = "ACTIVA")
-        EstatusCasa estatus
-) {}
+        EstatusCasa estatus,
+
+        @Schema(description = "Indica si la unidad es un área común (ej. Caseta, Casa Club) cuyo consumo de agua absorbe el condominio sin generar cargos ni permitir residentes", example = "false", defaultValue = "false")
+        Boolean esAreaComun
+) {
+    public CasaRequestDTO(
+            String numeroIdentificador,
+            String calleManzana,
+            TipoUnidad tipoUnidad,
+            BigDecimal metrosCuadrados,
+            String numeroMedidorAgua,
+            EstatusCasa estatus
+    ) {
+        this(numeroIdentificador, calleManzana, tipoUnidad, metrosCuadrados, numeroMedidorAgua, estatus, false);
+    }
+}

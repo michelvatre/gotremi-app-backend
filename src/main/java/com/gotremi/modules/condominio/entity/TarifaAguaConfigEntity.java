@@ -1,5 +1,6 @@
 package com.gotremi.modules.condominio.entity;
 
+import com.gotremi.modules.condominio.enums.ModoCalculoTarifaAgua;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -38,6 +39,19 @@ public class TarifaAguaConfigEntity {
     @Column(name = "cuota_fija_mantenimiento", nullable = false, precision = 10, scale = 2)
     @Builder.Default
     private BigDecimal cuotaFijaMantenimiento = BigDecimal.ZERO;
+
+    @Column(name = "cuota_alcantarillado", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal cuotaAlcantarillado = BigDecimal.ZERO;
+
+    @Column(name = "cuota_saneamiento", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal cuotaSaneamiento = BigDecimal.ZERO;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "modo_calculo", nullable = false, length = 30)
+    @Builder.Default
+    private ModoCalculoTarifaAgua modoCalculo = ModoCalculoTarifaAgua.ESCALONADO;
 
     @Column(name = "precio_m3_excedente", precision = 10, scale = 2)
     @Builder.Default

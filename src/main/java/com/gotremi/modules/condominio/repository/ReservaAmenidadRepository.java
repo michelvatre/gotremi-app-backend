@@ -5,16 +5,18 @@ import com.gotremi.modules.condominio.enums.EstatusReserva;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ReservaAmenidadRepository extends JpaRepository<ReservaAmenidadEntity, UUID> {
+public interface ReservaAmenidadRepository extends JpaRepository<ReservaAmenidadEntity, UUID>, JpaSpecificationExecutor<ReservaAmenidadEntity> {
 
     Optional<ReservaAmenidadEntity> findByTenantIdAndId(String tenantId, UUID id);
 
@@ -45,5 +47,21 @@ public interface ReservaAmenidadRepository extends JpaRepository<ReservaAmenidad
             String tenantId,
             UUID casaId,
             LocalDate fechaEvento
+    );
+
+    boolean existsByTenantIdAndAmenidadIdAndFechaEventoGreaterThanEqualAndEstatusNotIn(
+            String tenantId,
+            UUID amenidadId,
+            LocalDate fechaDesde,
+            Collection<EstatusReserva> estatusExcluidos
+    );
+
+    long countByTenantIdAndEstatus(String tenantId, EstatusReserva estatus);
+
+    List<ReservaAmenidadEntity> findByTenantIdAndFechaEventoGreaterThanEqualAndEstatusNotInOrderByFechaEventoAscHoraInicioAsc(
+            String tenantId,
+            LocalDate fechaDesde,
+            Collection<EstatusReserva> estatusExcluidos,
+            Pageable pageable
     );
 }

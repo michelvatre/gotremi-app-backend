@@ -41,6 +41,9 @@ public record CasaResponseDTO(
         @Schema(description = "Estatus operativo de la casa", example = "ACTIVA")
         EstatusCasa estatus,
 
+        @Schema(description = "Indica si la unidad es un área común del condominio", example = "false")
+        Boolean esAreaComun,
+
         @Schema(description = "Fecha de registro")
         OffsetDateTime createdAt,
 
@@ -67,6 +70,7 @@ public record CasaResponseDTO(
                 entity.getSaldoAFavor(),
                 adeudoFinal,
                 entity.getEstatus(),
+                Boolean.TRUE.equals(entity.getEsAreaComun()),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );

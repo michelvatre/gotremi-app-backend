@@ -19,4 +19,7 @@ public class BalanceFugaAguaDTO {
     private BigDecimal diferenciaFugaM3;
     private BigDecimal porcentajeFuga;
     private BigDecimal costoEstimadoFuga;
+    private BigDecimal montoTotalFacturacionEstimado;
+    private BigDecimal diferenciaRecaudacionVsRecibo;
+    private BigDecimal precioSugeridoEquilibrioM3;
 }

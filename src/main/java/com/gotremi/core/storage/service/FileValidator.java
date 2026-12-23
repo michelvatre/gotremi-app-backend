@@ -13,12 +13,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 @Slf4j
 @Component
@@ -42,6 +44,137 @@ public class FileValidator {
             this.checksumSha256 = checksumSha256;
             this.sizeBytes = sizeBytes;
         }
+    }
+
+    @Getter
+    public static class PresignMetadataValidation {
+        private final String normalizedMimeType;
+        private final String sanitizedExtension;
+        private final long maxSizeBytes;
+
+        public PresignMetadataValidation(String normalizedMimeType, String sanitizedExtension, long maxSizeBytes) {
+            this.normalizedMimeType = normalizedMimeType;
+            this.sanitizedExtension = sanitizedExtension;
+            this.maxSizeBytes = maxSizeBytes;
+        }
+    }
+
+    public PresignMetadataValidation validatePresignMetadata(
+            String originalFilename,
+            String declaredMimeType,
+            long tamanioBytes,
+            String modulo) {
+        if (tamanioBytes <= 0) {
+            throw new FileStorageException(FileErrorCode.ERR_FILE_EMPTY);
+        }
+
+        String categoryKey = (modulo != null && !modulo.isBlank()) ? modulo.trim().toUpperCase(Locale.ROOT) : "GENERAL";
+        StorageProperties.CategoryProperties categoryConfig = storageProperties.getCategories().get(categoryKey);
+        if (categoryConfig == null) {
+            log.warn("La categoría funcional '{}' no está configurada en application.yml.", categoryKey);
+            throw new FileStorageException(
+                    FileErrorCode.ERR_CATEGORY_NOT_FOUND,
+                    "La categoría funcional '" + categoryKey + "' no está configurada en el sistema.");
+        }
+
+        long maxSizeBytes = categoryConfig.getMaxSizeMb() * 1024 * 1024;
+        if (tamanioBytes > maxSizeBytes) {
+            log.warn("El tamaño declarado ({}) supera el límite de {} MB para la categoría {}.",
+                    tamanioBytes, categoryConfig.getMaxSizeMb(), categoryKey);
+            throw new FileStorageException(
+                    FileErrorCode.ERR_FILE_SIZE_EXCEEDED,
+                    String.format(
+                            "El tamaño del archivo (%.2f MB) supera el límite máximo permitido de %d MB para la categoría '%s'.",
+                            (double) tamanioBytes / (1024 * 1024), categoryConfig.getMaxSizeMb(), categoryKey));
+        }
+
+        String normalizedMime = normalizeMimeType(declaredMimeType);
+        List<String> allowedMimes = categoryConfig.getAllowedMimes();
+        if (normalizedMime == null || allowedMimes == null || allowedMimes.isEmpty()
+                || allowedMimes.stream().noneMatch(m -> m.equalsIgnoreCase(normalizedMime))) {
+            log.warn("MIME declarado '{}' no permitido en categoría '{}'. Permitidos={}",
+                    declaredMimeType, categoryKey, allowedMimes);
+            throw new FileStorageException(
+                    FileErrorCode.ERR_MAGIC_BYTES_MISMATCH,
+                    String.format(
+                            "El tipo MIME declarado (%s) no corresponde a un formato permitido para la categoría '%s'.",
+                            declaredMimeType, categoryKey));
+        }
+
+        String sanitizedExtension = extractExtension(originalFilename, normalizedMime);
+        return new PresignMetadataValidation(normalizedMime, sanitizedExtension, maxSizeBytes);
+    }
+
+    public String validateMagicBytesFromSample(byte[] headerBytes, String originalFilename, String modulo) {
+        if (headerBytes == null || headerBytes.length == 0) {
+            throw new FileStorageException(FileErrorCode.ERR_FILE_EMPTY);
+        }
+
+        String categoryKey = (modulo != null && !modulo.isBlank()) ? modulo.trim().toUpperCase(Locale.ROOT) : "GENERAL";
+        StorageProperties.CategoryProperties categoryConfig = storageProperties.getCategories().get(categoryKey);
+        if (categoryConfig == null) {
+            throw new FileStorageException(
+                    FileErrorCode.ERR_CATEGORY_NOT_FOUND,
+                    "La categoría funcional '" + categoryKey + "' no está configurada en el sistema.");
+        }
+
+        String detectedMimeType;
+        try (InputStream is = new ByteArrayInputStream(headerBytes)) {
+            detectedMimeType = tika.detect(is);
+            if (("application/x-tika-ooxml".equalsIgnoreCase(detectedMimeType)
+                    || "application/x-tika-msoffice".equalsIgnoreCase(detectedMimeType))
+                    && originalFilename != null
+                    && !originalFilename.isBlank()) {
+                try (InputStream refinedIs = new ByteArrayInputStream(headerBytes)) {
+                    String refinedMime = tika.detect(refinedIs, originalFilename);
+                    if (refinedMime != null && !refinedMime.isBlank()) {
+                        detectedMimeType = refinedMime;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            log.error("Error al inspeccionar cabecera binaria descargada desde R2:", e);
+            throw new FileStorageException(FileErrorCode.ERR_INTERNAL_SERVER_ERROR,
+                    "Error al inspeccionar la firma binaria del archivo.");
+        }
+
+        final String finalDetectedMime = detectedMimeType;
+        List<String> allowedMimes = categoryConfig.getAllowedMimes();
+        if (finalDetectedMime == null || allowedMimes == null || allowedMimes.isEmpty()
+                || allowedMimes.stream().noneMatch(m -> m.equalsIgnoreCase(finalDetectedMime))) {
+            log.warn("Fallo anti-spoofing Magic Bytes (direct-to-R2): MIME detectado '{}' no permitido en categoría '{}'. Permitidos={}",
+                    finalDetectedMime, categoryKey, allowedMimes);
+            throw new FileStorageException(
+                    FileErrorCode.ERR_MAGIC_BYTES_MISMATCH,
+                    String.format(
+                            "Fallo de seguridad: La firma binaria real del archivo detectada (%s) no corresponde a un formato permitido para la categoría '%s'.",
+                            finalDetectedMime, categoryKey));
+        }
+
+        return finalDetectedMime;
+    }
+
+    public long getMaxSizeBytesForCategory(String modulo) {
+        String categoryKey = (modulo != null && !modulo.isBlank()) ? modulo.trim().toUpperCase(Locale.ROOT) : "GENERAL";
+        StorageProperties.CategoryProperties categoryConfig = storageProperties.getCategories().get(categoryKey);
+        if (categoryConfig == null) {
+            throw new FileStorageException(
+                    FileErrorCode.ERR_CATEGORY_NOT_FOUND,
+                    "La categoría funcional '" + categoryKey + "' no está configurada en el sistema.");
+        }
+        return categoryConfig.getMaxSizeMb() * 1024 * 1024;
+    }
+
+    private String normalizeMimeType(String declaredMimeType) {
+        if (declaredMimeType == null || declaredMimeType.isBlank()) {
+            return null;
+        }
+        String clean = declaredMimeType.trim().toLowerCase(Locale.ROOT);
+        int semicolonIdx = clean.indexOf(';');
+        if (semicolonIdx > 0) {
+            clean = clean.substring(0, semicolonIdx).trim();
+        }
+        return clean.isBlank() ? null : clean;
     }
 
     public ValidationResult validateAndInspect(MultipartFile file, String modulo) {

@@ -15,7 +15,11 @@ public interface PagoService {
 
     PreferenciaPagoResponseDTO crearPreferenciaCheckoutPro(CrearPreferenciaPagoRequestDTO request, String tenantId, UUID usuarioId);
 
-    PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId);
+    PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId, boolean esAdmin);
+
+    default PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId) {
+        return registrarPagoOffline(request, tenantId, usuarioId, false);
+    }
 
     PagoResponseDTO conciliarPagoManual(UUID pagoId, ConciliacionManualRequestDTO request, String tenantId, UUID usuarioId);
 

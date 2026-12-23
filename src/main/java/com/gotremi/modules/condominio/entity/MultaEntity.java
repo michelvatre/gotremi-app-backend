@@ -32,6 +32,10 @@ public class MultaEntity {
     @JoinColumn(name = "casa_id", nullable = false)
     private CasaEntity casa;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "concepto_id")
+    private CatalogoConceptoEntity catalogoConcepto;
+
     @Column(name = "categoria_multa", nullable = false, length = 50)
     private String categoriaMulta;
 
@@ -44,7 +48,7 @@ public class MultaEntity {
     @Column(name = "fecha_incidencia", nullable = false)
     private OffsetDateTime fechaIncidencia;
 
-    @Column(name = "evidencia_imagen_url", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "evidencia_imagen_url", columnDefinition = "TEXT")
     private String evidenciaImagenUrl;
 
     @Column(name = "evidencia_documento_url", columnDefinition = "TEXT")

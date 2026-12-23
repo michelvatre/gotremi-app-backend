@@ -32,7 +32,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+import com.gotremi.core.pdf.dto.TenantBrandingDTO;
 import com.gotremi.core.pdf.service.PdfGeneratorService;
+import com.gotremi.core.pdf.service.TenantBrandingService;
 import com.gotremi.modules.condominio.util.MercadoPagoSecurityValidator;
 
 @Slf4j
@@ -50,7 +52,13 @@ public class PagoServiceImpl implements PagoService {
     private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
     private final PdfGeneratorService pdfGeneratorService;
+    private final TenantBrandingService tenantBrandingService;
     private final UsuarioCasaRepository usuarioCasaRepository;
+    private final MultaRepository multaRepository;
+    private final SolicitudDispositivoRepository solicitudDispositivoRepository;
+    private final ReservaAmenidadRepository reservaAmenidadRepository;
+    private final ConstanciaNoAdeudoRepository constanciaNoAdeudoRepository;
+    private final ConstanciaNoAdeudoConfigRepository constanciaNoAdeudoConfigRepository;
 
     private static final String MP_PREFERENCES_URL = "https://api.mercadopago.com/checkout/preferences";
     private static final String MP_PAYMENTS_URL = "https://api.mercadopago.com/v1/payments/";
@@ -353,16 +361,49 @@ public class PagoServiceImpl implements PagoService {
 
     @Override
     @Transactional
-    public PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId) {
-        log.debug("Paso 1/4 - Registrando pago offline/manual. tenantId={}, casaId={}, metodo={}",
-                tenantId, request.getCasaId(), request.getMetodoPago());
+    public PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId, boolean esAdmin) {
+        log.debug("Paso 1/4 - Validando y registrando pago offline/manual. tenantId={}, casaId={}, metodo={}, esAdmin={}",
+                tenantId, request.getCasaId(), request.getMetodoPago(), esAdmin);
+
+        MetodoPago metodo = request.getMetodoPago();
+        if (metodo != MetodoPago.TRANSFERENCIA_SPEI
+                && metodo != MetodoPago.DEPOSITO_VENTANILLA
+                && metodo != MetodoPago.EFECTIVO_ADMIN) {
+            throw new CondominioException(CondominioErrorCode.ERR_PAGO_METODO_NO_SOPORTADO);
+        }
+
+        if (metodo == MetodoPago.EFECTIVO_ADMIN && !esAdmin) {
+            log.warn("Bloqueo de seguridad: usuario {} sin permiso admin_pago_conciliar:update intentó registrar EFECTIVO_ADMIN en tenant {}",
+                    usuarioId, tenantId);
+            throw new CondominioException(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO);
+        }
+
+        String comprobanteUrl = (request.getComprobanteUrl() != null && !request.getComprobanteUrl().isBlank())
+                ? request.getComprobanteUrl().trim()
+                : null;
+
+        if ((metodo == MetodoPago.TRANSFERENCIA_SPEI || metodo == MetodoPago.DEPOSITO_VENTANILLA)
+                && comprobanteUrl == null) {
+            throw new CondominioException(CondominioErrorCode.ERR_PAGO_COMPROBANTE_REQUERIDO);
+        }
 
         CasaEntity casa = casaRepository.findByTenantIdAndId(tenantId, request.getCasaId())
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_CASA_NOT_FOUND));
 
+        if (!esAdmin) {
+            boolean perteneceACasa = usuarioCasaRepository
+                    .existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                            tenantId, usuarioId, casa.getId(), ESTATUS_APROBADOS);
+            if (!perteneceACasa) {
+                log.warn("Bloqueo anti-IDOR: usuario {} intentó registrar pago offline para casa {} sin vinculación aprobada",
+                        usuarioId, casa.getId());
+                throw new CondominioException(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO);
+            }
+        }
+
         String folio = generarFolioTransaccion();
 
-        EstatusPago estatusInicial = (request.getMetodoPago() == MetodoPago.EFECTIVO_ADMIN)
+        EstatusPago estatusInicial = (metodo == MetodoPago.EFECTIVO_ADMIN)
                 ? EstatusPago.APROBADO
                 : EstatusPago.PENDIENTE_CONCILIACION;
 
@@ -371,13 +412,13 @@ public class PagoServiceImpl implements PagoService {
                 .casa(casa)
                 .usuarioPagaId(usuarioId)
                 .folioTransaccion(folio)
-                .metodoPago(request.getMetodoPago())
+                .metodoPago(metodo)
                 .tipoOperacion(request.getTipoOperacion())
                 .bancoOrigen(request.getBancoOrigen())
                 .cuentaBancariaDestino(request.getCuentaBancariaDestino())
                 .claveRastreoSpei(request.getClaveRastreoSpei())
                 .referenciaBancaria(request.getReferenciaBancaria())
-                .comprobanteUrl(request.getComprobanteUrl())
+                .comprobanteUrl(comprobanteUrl)
                 .montoSubtotal(request.getMontoTotal())
                 .montoComision(BigDecimal.ZERO)
                 .montoTotal(request.getMontoTotal())
@@ -395,8 +436,14 @@ public class PagoServiceImpl implements PagoService {
             List<CargoCasaEntity> cargos;
             if (request.getCargoIds() != null && !request.getCargoIds().isEmpty()) {
                 cargos = request.getCargoIds().stream()
-                        .map(id -> cargoCasaRepository.findByTenantIdAndId(tenantId, id)
-                                .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_CARGO_NOT_FOUND)))
+                        .map(id -> {
+                            CargoCasaEntity cargo = cargoCasaRepository.findByTenantIdAndId(tenantId, id)
+                                    .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_CARGO_NOT_FOUND));
+                            if (cargo.getCasa() == null || !cargo.getCasa().getId().equals(casa.getId())) {
+                                throw new CondominioException(CondominioErrorCode.ERR_PAGO_CARGO_NO_PERTENECE_CASA);
+                            }
+                            return cargo;
+                        })
                         .toList();
             } else {
                 cargos = cargoCasaRepository.findCargosPendientesPorCasaOrdenados(tenantId, casa.getId(),
@@ -1019,6 +1066,11 @@ public class PagoServiceImpl implements PagoService {
                         }
                         cargo.setUpdatedBy(usuarioId);
                         cargoCasaRepository.save(cargo);
+                        MultaServiceImpl.sincronizarMultaPagadaSiAplica(multaRepository, cargo, usuarioId);
+                        AccesoDispositivoServiceImpl.sincronizarSolicitudPagadaSiAplica(solicitudDispositivoRepository, notificationService, cargo, usuarioId);
+                        AmenidadServiceImpl.sincronizarReservaPagadaSiAplica(reservaAmenidadRepository, notificationService, cargo, usuarioId);
+                        ConstanciaNoAdeudoServiceImpl.sincronizarConstanciaPagadaSiAplica(
+                                constanciaNoAdeudoRepository, constanciaNoAdeudoConfigRepository, notificationService, cargo, usuarioId);
 
                         if (det.getMontoAplicado() == null || det.getMontoAplicado().compareTo(montoAplicar) != 0) {
                             det.setMontoAplicado(montoAplicar);
@@ -1056,9 +1108,14 @@ public class PagoServiceImpl implements PagoService {
 
         // Registrar ingreso en caja del condominio
         log.debug("Registrando movimiento de INGRESO en caja del condominio.");
+        FondoCaja fondoDestino = (pago.getMetodoPago() == MetodoPago.EFECTIVO_ADMIN)
+                ? FondoCaja.CAJA_CHICA
+                : FondoCaja.BANCO;
         MovimientoCajaCondominioEntity cajaIngreso = MovimientoCajaCondominioEntity.builder()
                 .tenantId(tenantId)
                 .tipoMovimiento(TipoMovimientoCaja.INGRESO)
+                .fondo(fondoDestino)
+                .esTraspaso(false)
                 .categoria("COBRANZA_CONDOMINIAL")
                 .concepto("Pago registrado Casa " + casa.getNumeroIdentificador() + " - Folio "
                         + pago.getFolioTransaccion())
@@ -1210,15 +1267,19 @@ public class PagoServiceImpl implements PagoService {
 
         String rawSeal = tenantId + "|" + pago.getFolioTransaccion() + "|" + pago.getMontoTotal() + "|"
                 + pago.getFechaOperacion();
-        String hash = org.springframework.util.DigestUtils
-                .md5DigestAsHex(rawSeal.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toUpperCase();
+        String hash = sha256HexUpper(rawSeal);
         String selloDigital = "DIGITAL-SEAL-SHA256: " + hash + " | TENANT: " + tenantId + " | AUTH-FOLIO: "
                 + pago.getFolioTransaccion();
 
+        TenantBrandingDTO branding = tenantBrandingService != null
+                ? tenantBrandingService.obtenerBranding(tenantId)
+                : TenantBrandingDTO.DEFAULT;
+
         Map<String, Object> vars = new HashMap<>();
-        vars.put("condominioNombre", "Condominio Residencial");
+        vars.put("condominioNombre", branding.condominioNombre());
+        vars.put("logoBase64", branding.logoBase64());
         vars.put("folioTransaccion", pago.getFolioTransaccion());
-        vars.put("casaNumero", "Casa " + (casa != null ? casa.getNumeroIdentificador() : "N/A"));
+        vars.put("casaNumero", formatearCasaNumero(casa));
         vars.put("calle", (casa != null && casa.getCalleManzana() != null) ? casa.getCalleManzana() : "Principal");
         vars.put("tipoOperacion",
                 pago.getTipoOperacion() != null ? pago.getTipoOperacion().name().replace('_', ' ') : "PAGO DE CARGOS");
@@ -1244,5 +1305,30 @@ public class PagoServiceImpl implements PagoService {
         vars.put("selloDigital", selloDigital);
 
         return pdfGeneratorService.generatePdfFromTemplate("pdf/comprobante_pago", vars);
+    }
+
+    private String formatearCasaNumero(CasaEntity casa) {
+        if (casa == null || casa.getNumeroIdentificador() == null) {
+            return "N/A";
+        }
+        String rawId = casa.getNumeroIdentificador().trim();
+        String rawIdLower = rawId.toLowerCase(java.util.Locale.ROOT);
+        if (Boolean.TRUE.equals(casa.getEsAreaComun())
+                || rawIdLower.startsWith("casa")
+                || rawIdLower.startsWith("depto")
+                || rawIdLower.startsWith("lote")) {
+            return rawId;
+        }
+        return "Casa " + rawId;
+    }
+
+    private String sha256HexUpper(String input) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] encoded = digest.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().withUpperCase().formatHex(encoded);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Algoritmo SHA-256 no disponible en el entorno JVM.", e);
+        }
     }
 }

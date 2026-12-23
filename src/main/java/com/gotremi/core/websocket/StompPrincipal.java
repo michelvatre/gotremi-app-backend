@@ -4,6 +4,7 @@ import lombok.Getter;
 import org.springframework.security.core.GrantedAuthority;
 
 import java.security.Principal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Set;
 
@@ -14,12 +15,27 @@ public class StompPrincipal implements Principal {
     private final String tenantId; // client_id
     private final String username;
     private final Set<GrantedAuthority> authorities;
+    private final Instant tokenExpiresAt;
 
     public StompPrincipal(String userId, String tenantId, String username, Collection<? extends GrantedAuthority> authorities) {
+        this(userId, tenantId, username, authorities, null);
+    }
+
+    public StompPrincipal(
+            String userId,
+            String tenantId,
+            String username,
+            Collection<? extends GrantedAuthority> authorities,
+            Instant tokenExpiresAt) {
         this.name = userId;
         this.tenantId = tenantId;
         this.username = username != null ? username : userId;
         this.authorities = authorities != null ? Set.copyOf(authorities) : Set.of();
+        this.tokenExpiresAt = tokenExpiresAt;
+    }
+
+    public boolean isTokenExpired() {
+        return tokenExpiresAt != null && Instant.now().isAfter(tokenExpiresAt);
     }
 
     @Override

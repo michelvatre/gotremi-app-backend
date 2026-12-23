@@ -21,6 +21,8 @@ public interface CasaService {
 
     Page<CasaResponseDTO> listarCasasPaginado(String tenantId, EstatusCasa estatus, String filtroTexto, Pageable pageable);
 
+    Page<CasaResponseDTO> listarCasasResidencialesDisponibles(String tenantId, String filtroTexto, Pageable pageable);
+
     java.util.List<CasaResponseDTO> listarCasasActivasCatalogo(String tenantId);
 
     void cambiarEstatusCasa(UUID id, EstatusCasa nuevoEstatus, String tenantId, UUID usuarioEjecutor);

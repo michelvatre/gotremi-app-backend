@@ -16,6 +16,8 @@ public class ResumenFinancieroCajaDTO {
     private BigDecimal totalIngresos;
     private BigDecimal totalEgresos;
     private BigDecimal balanceDisponible;
+    private BigDecimal saldoBanco;
+    private BigDecimal saldoCajaChica;
     private long totalMovimientos;
     private LocalDate fechaInicio;
     private LocalDate fechaFin;

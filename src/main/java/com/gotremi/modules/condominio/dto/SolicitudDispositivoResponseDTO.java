@@ -20,6 +20,7 @@ public class SolicitudDispositivoResponseDTO {
     private String numeroCasa;
     private UUID usuarioSolicitanteId;
     private TipoDispositivoAcceso tipoDispositivo;
+    private UUID conceptoId;
     private Integer cantidad;
     private BigDecimal costoUnitario;
     private BigDecimal montoTotal;

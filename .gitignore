@@ -5,6 +5,11 @@
 # --- Documentacion interna / guias locales ---
 docs/
 
+# --- SonarQube / Analisis estatico local ---
+.sonar/
+.scannerwork/
+sonar-project.properties
+
 # --- Maven & Compilacion ---
 target/
 pom.xml.tag

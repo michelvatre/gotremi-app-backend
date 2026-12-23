@@ -3,6 +3,7 @@ package com.gotremi.modules.condominio.scheduler;
 import com.gotremi.modules.condominio.service.PagoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +25,7 @@ public class PagoReconciliacionScheduler {
      * Se ejecuta periódicamente cada 15 minutos (parametrizable en application.yml).
      */
     @Scheduled(cron = "${condominio.pagos.reconciliacion.cron:0 */15 * * * *}")
+    @SchedulerLock(name = "pago_reconciliacion", lockAtMostFor = "14m", lockAtLeastFor = "1m")
     public void ejecutarReconciliacionPagosPasarela() {
         log.info("⏰ [Scheduler Reconciliación Pagos] Iniciando escaneo proactivo de pagos huérfanos en pasarela...");
         try {

@@ -4,6 +4,7 @@ import com.gotremi.core.response.ApiResponse;
 import com.gotremi.core.response.ErrorNotificationResponse;
 import com.gotremi.modules.condominio.dto.MultaActualizacionRequestDTO;
 import com.gotremi.modules.condominio.dto.MultaCancelacionRequestDTO;
+import com.gotremi.modules.condominio.dto.MultaFiltroDTO;
 import com.gotremi.modules.condominio.dto.MultaRequestDTO;
 import com.gotremi.modules.condominio.dto.MultaResponseDTO;
 import com.gotremi.modules.condominio.enums.EstatusMulta;
@@ -30,6 +31,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -41,6 +43,15 @@ public class MultaController {
 
     public static final String FIELD_CREATED_AT = "createdAt";
     public static final String FIELD_FECHA_INCIDENCIA = "fechaIncidencia";
+    public static final String FIELD_MONTO = "monto";
+    public static final String FIELD_ESTATUS = "estatus";
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            FIELD_CREATED_AT,
+            FIELD_FECHA_INCIDENCIA,
+            FIELD_MONTO,
+            FIELD_ESTATUS
+    );
 
     private final MultaService multaService;
 
@@ -136,7 +147,7 @@ public class MultaController {
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('multa:read') or hasAuthority('my_multa:read')")
-    @Operation(summary = "Consultar detalle de una multa por ID", security = @SecurityRequirement(name = "BearerAuth"))
+    @Operation(summary = "Consultar detalle de una multa por ID", description = "Valida propiedad de la casa para residentes (anti-BOLA) cuando no tienen permiso administrativo multa:read.", security = @SecurityRequirement(name = "BearerAuth"))
     public ResponseEntity<ApiResponse<MultaResponseDTO>> obtenerMultaPorId(
             @PathVariable UUID id,
             @Parameter(description = "Tenant ID") @RequestHeader(value = "x-client-id", required = false) String xClientId,
@@ -144,7 +155,11 @@ public class MultaController {
             HttpServletRequest request
     ) {
         String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-        MultaResponseDTO response = multaService.obtenerMultaPorId(id, tenantId);
+        UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+        boolean esAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "multa:read".equals(a.getAuthority()));
+
+        MultaResponseDTO response = multaService.obtenerMultaPorId(id, tenantId, usuarioId, esAdmin);
 
         return ResponseEntity.ok(ApiResponse.success(
                 response,
@@ -155,11 +170,15 @@ public class MultaController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('multa:read')")
-    @Operation(summary = "Listar todas las multas del condominio con filtros", security = @SecurityRequirement(name = "BearerAuth"))
+    @Operation(summary = "Listar todas las multas del condominio con filtros avanzados", security = @SecurityRequirement(name = "BearerAuth"))
     public ResponseEntity<ApiResponse<Page<MultaResponseDTO>>> listarMultas(
             @RequestParam(name = "casaId", required = false) UUID casaId,
             @RequestParam(name = "estatus", required = false) EstatusMulta estatus,
             @RequestParam(name = "categoriaMulta", required = false) String categoriaMulta,
+            @RequestParam(name = "search", required = false) String search,
+            @RequestParam(name = "fechaInicio", required = false) String fechaInicio,
+            @RequestParam(name = "fechaFin", required = false) String fechaFin,
+            @RequestParam(name = "campoFecha", defaultValue = FIELD_FECHA_INCIDENCIA) String campoFecha,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
             @RequestParam(name = "sortBy", defaultValue = FIELD_CREATED_AT) String sortBy,
@@ -169,11 +188,10 @@ public class MultaController {
             HttpServletRequest request
     ) {
         String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-        Sort.Direction dir = "ASC".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        String validSort = (FIELD_CREATED_AT.equals(sortBy) || FIELD_FECHA_INCIDENCIA.equals(sortBy)) ? sortBy : FIELD_CREATED_AT;
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(dir, validSort));
+        Pageable pageable = resolverPageable(page, size, sortBy, direction, FIELD_CREATED_AT);
+        MultaFiltroDTO filtro = new MultaFiltroDTO(casaId, estatus, categoriaMulta, search, fechaInicio, fechaFin, campoFecha);
 
-        Page<MultaResponseDTO> response = multaService.listarMultas(casaId, estatus, categoriaMulta, tenantId, pageable);
+        Page<MultaResponseDTO> response = multaService.listarMultas(filtro, tenantId, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(
                 response,
@@ -194,7 +212,7 @@ public class MultaController {
             HttpServletRequest request
     ) {
         String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, FIELD_CREATED_AT));
+        Pageable pageable = resolverPageable(page, size, FIELD_CREATED_AT, "DESC", FIELD_CREATED_AT);
 
         Page<MultaResponseDTO> response = multaService.listarMultasPorCasa(casaId, tenantId, pageable);
 
@@ -207,24 +225,40 @@ public class MultaController {
 
     @GetMapping("/mis-multas")
     @PreAuthorize("hasAuthority('my_multa:read')")
-    @Operation(summary = "Consultar multas de la casa del residente autenticado (Anti-IDOR)", security = @SecurityRequirement(name = "BearerAuth"))
+    @Operation(summary = "Consultar multas de las viviendas aprobadas del residente autenticado con filtros avanzados (Anti-IDOR)", security = @SecurityRequirement(name = "BearerAuth"))
     public ResponseEntity<ApiResponse<Page<MultaResponseDTO>>> listarMisMultas(
+            @RequestParam(name = "casaId", required = false) UUID casaId,
+            @RequestParam(name = "estatus", required = false) EstatusMulta estatus,
+            @RequestParam(name = "categoriaMulta", required = false) String categoriaMulta,
+            @RequestParam(name = "search", required = false) String search,
+            @RequestParam(name = "fechaInicio", required = false) String fechaInicio,
+            @RequestParam(name = "fechaFin", required = false) String fechaFin,
+            @RequestParam(name = "campoFecha", defaultValue = FIELD_FECHA_INCIDENCIA) String campoFecha,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
+            @RequestParam(name = "sortBy", defaultValue = FIELD_CREATED_AT) String sortBy,
+            @RequestParam(name = "direction", defaultValue = "DESC") String direction,
             @Parameter(description = "Tenant ID") @RequestHeader(value = "x-client-id", required = false) String xClientId,
             Authentication authentication,
             HttpServletRequest request
     ) {
         String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
         UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(Sort.Direction.DESC, FIELD_CREATED_AT));
+        Pageable pageable = resolverPageable(page, size, sortBy, direction, FIELD_CREATED_AT);
+        MultaFiltroDTO filtro = new MultaFiltroDTO(casaId, estatus, categoriaMulta, search, fechaInicio, fechaFin, campoFecha);
 
-        Page<MultaResponseDTO> response = multaService.listarMisMultas(tenantId, usuarioId, pageable);
+        Page<MultaResponseDTO> response = multaService.listarMisMultas(filtro, tenantId, usuarioId, pageable);
 
         return ResponseEntity.ok(ApiResponse.success(
                 response,
                 CondominioErrorCode.SUCCESS_MULTA.getCodError(),
                 "Multas del residente recuperadas exitosamente."
         ));
+    }
+
+    private Pageable resolverPageable(int page, int size, String sortBy, String direction, String defaultField) {
+        Sort.Direction dir = "ASC".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        String validSort = (sortBy != null && ALLOWED_SORT_FIELDS.contains(sortBy)) ? sortBy : defaultField;
+        return PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)), Sort.by(dir, validSort));
     }
 }

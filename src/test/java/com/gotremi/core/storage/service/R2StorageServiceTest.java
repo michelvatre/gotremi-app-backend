@@ -3,6 +3,8 @@ package com.gotremi.core.storage.service;
 import com.gotremi.core.config.StorageProperties;
 import com.gotremi.core.storage.dto.FileResponseDTO;
 import com.gotremi.core.storage.dto.FileUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadRequestDTO;
+import com.gotremi.core.storage.dto.PresignedUploadResponseDTO;
 import com.gotremi.core.storage.dto.PresignedUrlResponseDTO;
 import com.gotremi.core.storage.entity.ArchivoEntity;
 import com.gotremi.core.storage.exception.FileErrorCode;
@@ -17,22 +19,37 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -170,5 +187,163 @@ class R2StorageServiceTest {
                 storageService.getFileMetadata(fileId, "tenant-HACKER"));
 
         assertEquals(FileErrorCode.ERR_TENANT_ACCESS_DENIED.getCodError(), ex.getCodError());
+    }
+
+    @Test
+    @DisplayName("Debe inicializar carga directa Presigned PUT y forzar privacidad en ACREDITACIONES")
+    void shouldInitPresignedUploadAndForcePrivateForAcreditaciones() throws Exception {
+        PresignedUploadRequestDTO requestDTO = PresignedUploadRequestDTO.builder()
+                .nombreOriginal("ine_frente.pdf")
+                .mimeType("application/pdf")
+                .tamanioBytes(102400L)
+                .modulo("ACREDITACIONES")
+                .esPublico(true)
+                .build();
+
+        when(fileValidator.validatePresignMetadata("ine_frente.pdf", "application/pdf", 102400L, "ACREDITACIONES"))
+                .thenReturn(new FileValidator.PresignMetadataValidation("application/pdf", "pdf", 20L * 1024 * 1024));
+
+        PresignedPutObjectRequest mockPresigned = mock(PresignedPutObjectRequest.class);
+        when(mockPresigned.url()).thenReturn(URI.create("https://r2.test.com/presigned-put").toURL());
+        when(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class))).thenReturn(mockPresigned);
+        when(archivoRepository.save(any(ArchivoEntity.class))).thenAnswer(i -> i.getArgument(0));
+
+        PresignedUploadResponseDTO response = storageService.initPresignedUpload(
+                requestDTO, "usr-1", "tenant-123", "127.0.0.1");
+
+        assertNotNull(response.getFileId());
+        assertEquals("https://r2.test.com/presigned-put", response.getUploadUrl());
+        assertTrue(response.getStorageKey().startsWith("private/tenants/tenant-123/ACREDITACIONES/"));
+        assertEquals("application/pdf", response.getRequiredHeaders().get("Content-Type"));
+        assertEquals(900L, response.getExpiresInSeconds());
+        verify(archivoRepository).save(any(ArchivoEntity.class));
+        verify(bitacoraRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("Debe confirmar carga directa verificando HeadObject y Magic Bytes de los primeros 8KB")
+    void shouldConfirmPresignedUploadSuccessfully() {
+        UUID fileId = UUID.randomUUID();
+        ArchivoEntity pending = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId("tenant-123")
+                .modulo("EVIDENCIAS_CARGO")
+                .nombreOriginal("evidencia.mp4")
+                .storageKey("public/tenants/tenant-123/EVIDENCIAS_CARGO/" + fileId + ".mp4")
+                .bucketName("test-bucket")
+                .mimeType("video/mp4")
+                .extension("mp4")
+                .tamanioBytes(2048L)
+                .esPublico(true)
+                .urlPublica("https://pub-test.r2.dev/public/tenants/tenant-123/EVIDENCIAS_CARGO/" + fileId + ".mp4")
+                .estatus(ArchivoEntity.ESTATUS_PENDING)
+                .uploadExpiresAt(OffsetDateTime.now().plusMinutes(10))
+                .eliminado(false)
+                .creadoPor("usr-1")
+                .build();
+
+        when(archivoRepository.findById(fileId)).thenReturn(Optional.of(pending));
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(2048L).build());
+        when(fileValidator.getMaxSizeBytesForCategory("EVIDENCIAS_CARGO")).thenReturn(250L * 1024 * 1024);
+        when(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+                .thenReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[]{0, 0, 0, 24, 102, 116, 121, 112}));
+        when(fileValidator.validateMagicBytesFromSample(any(), eq("evidencia.mp4"), eq("EVIDENCIAS_CARGO")))
+                .thenReturn("video/mp4");
+        when(archivoRepository.save(any(ArchivoEntity.class))).thenAnswer(i -> i.getArgument(0));
+
+        FileResponseDTO result = storageService.confirmPresignedUpload(fileId, "usr-1", "tenant-123", "127.0.0.1");
+
+        assertEquals(fileId, result.getId());
+        assertEquals(ArchivoEntity.ESTATUS_ACTIVE, pending.getEstatus());
+        assertNull(pending.getUploadExpiresAt());
+        assertEquals("video/mp4", result.getMimeType());
+        assertEquals(2048L, result.getTamanioBytes());
+    }
+
+    @Test
+    @DisplayName("Debe devolver COF-VAL-007 cuando HeadObject indica que el archivo aún no existe en R2")
+    void shouldFailConfirmWhenObjectNotYetInR2() {
+        UUID fileId = UUID.randomUUID();
+        ArchivoEntity pending = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId("tenant-123")
+                .modulo("EVIDENCIAS_CARGO")
+                .storageKey("public/tenants/tenant-123/EVIDENCIAS_CARGO/" + fileId + ".mp4")
+                .bucketName("test-bucket")
+                .estatus(ArchivoEntity.ESTATUS_PENDING)
+                .uploadExpiresAt(OffsetDateTime.now().plusMinutes(10))
+                .eliminado(false)
+                .creadoPor("usr-1")
+                .build();
+
+        when(archivoRepository.findById(fileId)).thenReturn(Optional.of(pending));
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().message("not found").build());
+
+        FileStorageException ex = assertThrows(FileStorageException.class, () ->
+                storageService.confirmPresignedUpload(fileId, "usr-1", "tenant-123", "127.0.0.1"));
+
+        assertEquals(FileErrorCode.ERR_OBJECT_NOT_UPLOADED.getCodError(), ex.getCodError());
+        assertFalse(pending.getEliminado());
+    }
+
+    @Test
+    @DisplayName("Debe eliminar en R2 y marcar eliminado=true cuando falla la validación anti-spoofing en confirm")
+    void shouldDeleteFromR2WhenMagicBytesFailOnConfirm() {
+        UUID fileId = UUID.randomUUID();
+        ArchivoEntity pending = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId("tenant-123")
+                .modulo("EVIDENCIAS_CARGO")
+                .nombreOriginal("fake.mp4")
+                .storageKey("public/tenants/tenant-123/EVIDENCIAS_CARGO/" + fileId + ".mp4")
+                .bucketName("test-bucket")
+                .estatus(ArchivoEntity.ESTATUS_PENDING)
+                .uploadExpiresAt(OffsetDateTime.now().plusMinutes(10))
+                .eliminado(false)
+                .creadoPor("usr-1")
+                .build();
+
+        when(archivoRepository.findById(fileId)).thenReturn(Optional.of(pending));
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(512L).build());
+        when(fileValidator.getMaxSizeBytesForCategory("EVIDENCIAS_CARGO")).thenReturn(250L * 1024 * 1024);
+        when(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+                .thenReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), new byte[]{35, 33, 47, 98, 105, 110}));
+        when(fileValidator.validateMagicBytesFromSample(any(), eq("fake.mp4"), eq("EVIDENCIAS_CARGO")))
+                .thenThrow(new FileStorageException(FileErrorCode.ERR_MAGIC_BYTES_MISMATCH));
+
+        FileStorageException ex = assertThrows(FileStorageException.class, () ->
+                storageService.confirmPresignedUpload(fileId, "usr-1", "tenant-123", "127.0.0.1"));
+
+        assertEquals(FileErrorCode.ERR_MAGIC_BYTES_MISMATCH.getCodError(), ex.getCodError());
+        assertTrue(pending.getEliminado());
+        verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
+        verify(archivoRepository).save(pending);
+    }
+
+    @Test
+    @DisplayName("Debe purgar registros PENDING expirados en R2 y marcarlos eliminados en BD")
+    void shouldPurgeExpiredPendingUploads() {
+        ArchivoEntity expired = ArchivoEntity.builder()
+                .id(UUID.randomUUID())
+                .tenantId("tenant-123")
+                .storageKey("public/tenants/tenant-123/EVIDENCIAS_CARGO/abandoned.mp4")
+                .bucketName("test-bucket")
+                .estatus(ArchivoEntity.ESTATUS_PENDING)
+                .uploadExpiresAt(OffsetDateTime.now().minusHours(3))
+                .eliminado(false)
+                .build();
+
+        when(archivoRepository.findExpiredPendingFiles(any(OffsetDateTime.class))).thenReturn(List.of(expired));
+
+        int purgados = storageService.purgeExpiredPendingUploads(2);
+
+        assertEquals(1, purgados);
+        assertTrue(expired.getEliminado());
+        assertEquals("SYSTEM_CLEANUP", expired.getActualizadoPor());
+        verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
+        verify(archivoRepository).save(expired);
     }
 }

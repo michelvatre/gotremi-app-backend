@@ -9,10 +9,12 @@ import com.gotremi.core.notification.service.NotificationService;
 import com.gotremi.core.storage.service.FileStorageService;
 import com.gotremi.modules.condominio.entity.CargoCasaEntity;
 import com.gotremi.modules.condominio.entity.CasaEntity;
+import com.gotremi.modules.condominio.entity.MultaEntity;
 import com.gotremi.modules.condominio.entity.UsuarioCasaEntity;
 import com.gotremi.modules.condominio.enums.EstatusAprobacion;
 import com.gotremi.modules.condominio.enums.EstatusCargo;
 import com.gotremi.modules.condominio.enums.EstatusCasa;
+import com.gotremi.modules.condominio.enums.EstatusMulta;
 import com.gotremi.modules.condominio.enums.TipoCargo;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.exception.CondominioException;
@@ -20,6 +22,7 @@ import com.gotremi.modules.condominio.entity.CatalogoConceptoEntity;
 import com.gotremi.modules.condominio.repository.CargoCasaRepository;
 import com.gotremi.modules.condominio.repository.CasaRepository;
 import com.gotremi.modules.condominio.repository.CatalogoConceptoRepository;
+import com.gotremi.modules.condominio.repository.MultaRepository;
 import com.gotremi.modules.condominio.repository.PagoDetalleCargoRepository;
 import com.gotremi.modules.condominio.repository.PagoRepository;
 import com.gotremi.modules.condominio.repository.SaldoCasaMovimientoRepository;
@@ -81,6 +84,9 @@ class CargoCasaServiceTest {
 
     @Mock
     private PagoDetalleCargoRepository pagoDetalleCargoRepository;
+
+    @Mock
+    private MultaRepository multaRepository;
 
     @InjectMocks
     private CargoCasaServiceImpl cargoCasaService;
@@ -379,7 +385,7 @@ class CargoCasaServiceTest {
                 conceptoId,
                 null,
                 null,
-                "Multa por daño a portón vehicular",
+                "Reparación extraordinaria de portón vehicular",
                 2026,
                 10,
                 new BigDecimal("850.00"), // Monto editable especificado por el administrador
@@ -399,9 +405,9 @@ class CargoCasaServiceTest {
         CatalogoConceptoEntity concepto = CatalogoConceptoEntity.builder()
                 .id(conceptoId)
                 .tenantId(TENANT_ID)
-                .clave("MULTA_DANOS")
-                .nombre("Multa por Daños a Instalaciones")
-                .tipoCargo(TipoCargo.MULTA)
+                .clave("REPARACION_PORTON")
+                .nombre("Reparación a Instalaciones")
+                .tipoCargo(TipoCargo.CUOTA_EXTRAORDINARIA)
                 .montoBase(new BigDecimal("500.00"))
                 .esMontoEditable(true) // EDITABLE
                 .diasParaVencimiento(5)
@@ -422,9 +428,9 @@ class CargoCasaServiceTest {
 
         assertThat(response).isNotNull();
         assertThat(response.montoOriginal()).isEqualByComparingTo(new BigDecimal("850.00"));
-        assertThat(response.concepto()).isEqualTo("Multa por daño a portón vehicular");
-        assertThat(response.tipoCargo()).isEqualTo(TipoCargo.MULTA);
-        assertThat(response.conceptoClave()).isEqualTo("MULTA_DANOS");
+        assertThat(response.concepto()).isEqualTo("Reparación extraordinaria de portón vehicular");
+        assertThat(response.tipoCargo()).isEqualTo(TipoCargo.CUOTA_EXTRAORDINARIA);
+        assertThat(response.conceptoClave()).isEqualTo("REPARACION_PORTON");
     }
 
     @Test
@@ -538,7 +544,7 @@ class CargoCasaServiceTest {
                 CASA_ID,
                 null,
                 TipoCargo.MULTA,
-                null,
+                UUID.randomUUID(), // idReferencia de multa emitida por MultaService
                 "Sanción portón abierto",
                 2026,
                 10,
@@ -950,5 +956,99 @@ class CargoCasaServiceTest {
         assertThat(dto.pagoId()).isEqualTo(pagoId);
         assertThat(dto.folioPago()).isEqualTo(folio);
         assertThat(dto.metodoPago()).isEqualTo(com.gotremi.modules.condominio.enums.MetodoPago.MERCADO_PAGO);
+    }
+
+    @Test
+    @DisplayName("emitirCargoIndividual: Bloquea creación directa de MULTA sin idReferencia con COND-CARG-007")
+    void emitirCargoIndividual_MultaDirectaSinReferencia_LanzaCondCarg007() {
+        UUID conceptoId = UUID.randomUUID();
+        CatalogoConceptoEntity conceptoMulta = CatalogoConceptoEntity.builder()
+                .id(conceptoId)
+                .tenantId(TENANT_ID)
+                .clave("MULTA_PORTON")
+                .nombre("Multa Portón")
+                .tipoCargo(TipoCargo.MULTA)
+                .montoBase(new BigDecimal("200.00"))
+                .esMontoEditable(false)
+                .diasParaVencimiento(5)
+                .activo(true)
+                .build();
+
+        CasaEntity casa = CasaEntity.builder()
+                .id(CASA_ID)
+                .tenantId(TENANT_ID)
+                .numeroIdentificador("Casa 1")
+                .saldoAFavor(BigDecimal.ZERO)
+                .build();
+
+        CargoCasaRequestDTO request = new CargoCasaRequestDTO(
+                CASA_ID,
+                conceptoId,
+                null,
+                null, // Sin expediente en módulo de multas
+                "Multa Porton",
+                2026,
+                12,
+                null,
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                LocalDate.now().plusDays(5)
+        );
+
+        when(casaRepository.findByTenantIdAndId(TENANT_ID, CASA_ID)).thenReturn(Optional.of(casa));
+        when(catalogoConceptoRepository.findByTenantIdAndId(TENANT_ID, conceptoId)).thenReturn(Optional.of(conceptoMulta));
+
+        assertThatThrownBy(() -> cargoCasaService.emitirCargoIndividual(request, TENANT_ID, USUARIO_ID))
+                .isInstanceOf(CondominioException.class)
+                .hasFieldOrPropertyWithValue("errorCode", CondominioErrorCode.ERR_CARGO_MULTA_REQUIERE_MODULO_MULTAS);
+    }
+
+    @Test
+    @DisplayName("emitirCargoIndividual: Sincroniza multa a PAGADA si se amortiza totalmente con saldo a favor")
+    void emitirCargoIndividual_MultaPagadaConSaldoAFavor_SincronizaEstatusMulta() {
+        UUID multaId = UUID.randomUUID();
+        CasaEntity casa = CasaEntity.builder()
+                .id(CASA_ID)
+                .tenantId(TENANT_ID)
+                .numeroIdentificador("Casa 1")
+                .estatus(EstatusCasa.ACTIVA)
+                .saldoAFavor(new BigDecimal("500.00"))
+                .totalAdeudo(BigDecimal.ZERO)
+                .build();
+
+        MultaEntity multa = MultaEntity.builder()
+                .id(multaId)
+                .tenantId(TENANT_ID)
+                .casa(casa)
+                .estatus(EstatusMulta.PENDIENTE_PAGO)
+                .build();
+
+        CargoCasaRequestDTO request = new CargoCasaRequestDTO(
+                CASA_ID,
+                null,
+                TipoCargo.MULTA,
+                multaId,
+                "Sanción / Multa [MULTA_PORTON]: Portón abierto",
+                2026,
+                12,
+                new BigDecimal("200.00"),
+                BigDecimal.ZERO,
+                LocalDate.now(),
+                LocalDate.now().plusDays(5)
+        );
+
+        when(casaRepository.findByTenantIdAndId(TENANT_ID, CASA_ID)).thenReturn(Optional.of(casa));
+        when(cargoCasaRepository.save(any(CargoCasaEntity.class))).thenAnswer(inv -> {
+            CargoCasaEntity c = inv.getArgument(0);
+            if (c.getId() == null) c.setId(UUID.randomUUID());
+            return c;
+        });
+        when(multaRepository.findByTenantIdAndId(TENANT_ID, multaId)).thenReturn(Optional.of(multa));
+
+        CargoCasaResponseDTO response = cargoCasaService.emitirCargoIndividual(request, TENANT_ID, USUARIO_ID);
+
+        assertThat(response.estatus()).isEqualTo(EstatusCargo.PAGADO);
+        assertThat(multa.getEstatus()).isEqualTo(EstatusMulta.PAGADA);
+        verify(multaRepository).save(multa);
     }
 }

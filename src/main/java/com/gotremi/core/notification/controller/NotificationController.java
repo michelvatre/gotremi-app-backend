@@ -6,6 +6,8 @@ import com.gotremi.core.notification.exception.NotificationErrorCode;
 import com.gotremi.core.notification.service.NotificationService;
 import com.gotremi.core.response.ApiResponse;
 import com.gotremi.core.response.ErrorNotificationResponse;
+import com.gotremi.core.security.AdminAuthorityEvaluator;
+import com.gotremi.modules.condominio.util.TenantSecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -179,14 +181,7 @@ public class NotificationController {
     }
 
     private boolean hasAdminRole(Authentication authentication) {
-        if (authentication == null || authentication.getAuthorities() == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(a -> {
-                    String auth = a.getAuthority().toUpperCase();
-                    return auth.contains("ADMIN") || auth.startsWith("ROLE_ADMIN") || auth.contains("CONDOMINIO:ADMIN");
-                });
+        return AdminAuthorityEvaluator.isAdmin(authentication);
     }
 
     private String extractUserId(Authentication authentication) {
@@ -214,29 +209,6 @@ public class NotificationController {
     }
 
     private String extractTenantId(String headerClientId, Authentication authentication, HttpServletRequest request) {
-        if (headerClientId != null && !headerClientId.isBlank()) {
-            return headerClientId.trim();
-        }
-        if (request != null) {
-            String xClientId = request.getHeader("x-client-id");
-            if (xClientId != null && !xClientId.isBlank()) {
-                return xClientId.trim();
-            }
-        }
-        if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
-            String clientId = jwt.getClaimAsString("client_id");
-            if (clientId != null && !clientId.isBlank()) {
-                return clientId.trim();
-            }
-            String tenantId = jwt.getClaimAsString("tenant_id");
-            if (tenantId != null && !tenantId.isBlank()) {
-                return tenantId.trim();
-            }
-            String tenant = jwt.getClaimAsString("tenant");
-            if (tenant != null && !tenant.isBlank()) {
-                return tenant.trim();
-            }
-        }
-        return "client-default";
+        return TenantSecurityUtils.extractTenantId(headerClientId, authentication, request);
     }
 }

@@ -20,6 +20,7 @@ public class StorageProperties {
     private String region = "auto";
     private String publicUrlBase;
     private int presignedUrlDurationMinutes = 60;
+    private int presignedUploadDurationMinutes = 15;
     private Map<String, CategoryProperties> categories = new HashMap<>();
 
     @Data

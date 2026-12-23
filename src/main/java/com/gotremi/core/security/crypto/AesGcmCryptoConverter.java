@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Conversor JPA para Cifrado en Reposo (Encryption at Rest) de credenciales y secretos.
@@ -35,10 +36,10 @@ public class AesGcmCryptoConverter implements AttributeConverter<String, String>
     private static final String DEFAULT_SECRET = "gotremi-master-secret-key-32b!";
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static volatile SecretKey cachedSecretKey;
+    private static final AtomicReference<SecretKey> CACHED_SECRET_KEY = new AtomicReference<>();
 
     public AesGcmCryptoConverter() {
-        if (cachedSecretKey == null) {
+        if (CACHED_SECRET_KEY.get() == null) {
             String envSecret = System.getenv("CRYPTO_SECRET_KEY");
             initKey(envSecret != null && !envSecret.isBlank() ? envSecret : DEFAULT_SECRET);
         }
@@ -55,7 +56,7 @@ public class AesGcmCryptoConverter implements AttributeConverter<String, String>
         try {
             MessageDigest sha = MessageDigest.getInstance("SHA-256");
             byte[] keyBytes = sha.digest(keyString.getBytes(StandardCharsets.UTF_8));
-            cachedSecretKey = new SecretKeySpec(keyBytes, "AES");
+            CACHED_SECRET_KEY.set(new SecretKeySpec(keyBytes, "AES"));
         } catch (Exception e) {
             log.error("Error al inicializar clave de cifrado AES-256-GCM: {}", e.getMessage());
             throw new IllegalStateException("No se pudo inicializar el motor criptográfico AES-GCM", e);
@@ -79,7 +80,7 @@ public class AesGcmCryptoConverter implements AttributeConverter<String, String>
 
             Cipher cipher = Cipher.getInstance(ALGORITHM);
             GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv);
-            cipher.init(Cipher.ENCRYPT_MODE, cachedSecretKey, parameterSpec);
+            cipher.init(Cipher.ENCRYPT_MODE, CACHED_SECRET_KEY.get(), parameterSpec);
 
             byte[] cipherText = cipher.doFinal(attribute.getBytes(StandardCharsets.UTF_8));
 
@@ -123,7 +124,7 @@ public class AesGcmCryptoConverter implements AttributeConverter<String, String>
 
             Cipher cipher = Cipher.getInstance(ALGORITHM);
             GCMParameterSpec parameterSpec = new GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv);
-            cipher.init(Cipher.DECRYPT_MODE, cachedSecretKey, parameterSpec);
+            cipher.init(Cipher.DECRYPT_MODE, CACHED_SECRET_KEY.get(), parameterSpec);
 
             byte[] plainTextBytes = cipher.doFinal(cipherText);
             return new String(plainTextBytes, StandardCharsets.UTF_8);

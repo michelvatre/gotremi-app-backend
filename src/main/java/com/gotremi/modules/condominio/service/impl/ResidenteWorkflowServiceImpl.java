@@ -34,6 +34,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.core.TypedPropertyPath;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -106,6 +107,13 @@ public class ResidenteWorkflowServiceImpl implements ResidenteWorkflowService {
             log.warn("Fallo de negocio: La casa '{}' se encuentra en estatus '{}'",
                     casa.getNumeroIdentificador(), casa.getEstatus());
             throw new CondominioException(CondominioErrorCode.ERR_CASA_INACTIVA);
+        }
+
+        if (Boolean.TRUE.equals(casa.getEsAreaComun())) {
+            log.warn("Fallo de negocio: Intento de vinculación residencial a área común '{}'",
+                    casa.getNumeroIdentificador());
+            throw new CondominioException(CondominioErrorCode.ERR_CASA_INACTIVA,
+                    "No es posible solicitar vinculación residencial a una unidad de área común del condominio.");
         }
 
         log.debug("Paso 2/5 - Verificando historial de solicitudes o vinculaciones para esta casa.");
@@ -474,7 +482,7 @@ public class ResidenteWorkflowServiceImpl implements ResidenteWorkflowService {
 
         Sort sortEfectivo = (pageable != null && pageable.getSort().isSorted())
                 ? pageable.getSort()
-                : Sort.by(Sort.Direction.DESC, "createdAt");
+                : Sort.by(Sort.Direction.DESC, TypedPropertyPath.of(UsuarioCasaEntity::getCreatedAt));
         Pageable batchPageable = PageRequest.of(0, MAX_HYBRID_SEARCH_BATCH, sortEfectivo);
 
         Page<UsuarioCasaEntity> rawPage = (scopeCasas == null)

@@ -297,6 +297,16 @@ public class MorosidadServiceImpl implements MorosidadService {
 
                 log.info("Paso 3/4 - Recargo por morosidad aplicado. cargoId={}, casa={}, tenant={}, recargo={}, nuevoPendiente={}",
                         cargo.getId(), casa.getNumeroIdentificador(), cargoTenantId, recargo, cargo.getMontoPendiente());
+            } else {
+                if (cargo.getEstatus() == EstatusCargo.PENDIENTE) {
+                    cargo.setEstatus(EstatusCargo.VENCIDO);
+                    cargo.setUpdatedBy(usuarioEjecutor);
+                    cargoCasaRepository.save(cargo);
+                    marcadosVencidosSinRecargo++;
+                }
+                reconciliarTotalAdeudoCasaSiDesfasado(casa);
+                log.debug("Paso 3/4 - Cargo vencido con recargo calculado en $0.00; no se aplica recargo ni se emite notificación. cargoId={}, casa={}, tenant={}",
+                        cargo.getId(), casa.getNumeroIdentificador(), cargoTenantId);
             }
         }
 

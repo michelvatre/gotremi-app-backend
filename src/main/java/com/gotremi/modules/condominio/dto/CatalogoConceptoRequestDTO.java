@@ -43,5 +43,27 @@ public record CatalogoConceptoRequestDTO(
 
         String iconoUrl,
 
-        Boolean activo
-) {}
+        Boolean activo,
+
+        Boolean requiereInventario
+) {
+    public CatalogoConceptoRequestDTO(
+            String clave,
+            String nombre,
+            String descripcion,
+            TipoCargo tipoCargo,
+            BigDecimal montoBase,
+            Boolean esMontoEditable,
+            Boolean esRecurrente,
+            FrecuenciaConcepto frecuencia,
+            Integer diaCorteSugerido,
+            Integer diasParaVencimiento,
+            Boolean permiteSolicitudResidente,
+            String iconoUrl,
+            Boolean activo
+    ) {
+        this(clave, nombre, descripcion, tipoCargo, montoBase, esMontoEditable, esRecurrente,
+                frecuencia, diaCorteSugerido, diasParaVencimiento, permiteSolicitudResidente,
+                iconoUrl, activo, null);
+    }
+}

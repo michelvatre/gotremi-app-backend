@@ -36,6 +36,9 @@ public class AprobacionLecturasPeriodoResponseDTO {
     @Schema(description = "Total de m3 facturados en el período", example = "1180.50")
     private BigDecimal totalM3Facturados;
 
+    @Schema(description = "Indica si el período se aprobó en modo histórico sin emitir cargos", example = "false")
+    private Boolean soloRegistroHistorico;
+
     @Schema(description = "Fecha y hora de la aprobación")
     private OffsetDateTime fechaAprobacion;
 }

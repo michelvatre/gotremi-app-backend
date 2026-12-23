@@ -31,6 +31,8 @@ public interface CargoCasaRepository extends JpaRepository<CargoCasaEntity, UUID
 
     Optional<CargoCasaEntity> findByTenantIdAndTipoCargoAndIdReferencia(String tenantId, TipoCargo tipoCargo, UUID idReferencia);
 
+    List<CargoCasaEntity> findByTenantIdAndTipoCargoAndIdReferenciaIn(String tenantId, TipoCargo tipoCargo, Collection<UUID> idReferencias);
+
     List<CargoCasaEntity> findTop5ByTenantIdAndCasaIdOrderByCreatedAtDesc(String tenantId, UUID casaId);
 
     @Query(
@@ -323,4 +325,10 @@ public interface CargoCasaRepository extends JpaRepository<CargoCasaEntity, UUID
           AND c.fechaPagoCompleto <= :limiteFecha
     """)
     List<CargoCasaEntity> findCargosPagadosConEvidenciaAntiguos(@Param("limiteFecha") OffsetDateTime limiteFecha);
+
+    List<CargoCasaEntity> findByTenantIdAndPeriodoAnioAndEstatusNot(
+            String tenantId, Integer periodoAnio, EstatusCargo estatusExcluido);
+
+    List<CargoCasaEntity> findByTenantIdAndPeriodoAnioAndPeriodoMesAndEstatusNot(
+            String tenantId, Integer periodoAnio, Integer periodoMes, EstatusCargo estatusExcluido);
 }

@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -46,6 +47,9 @@ public class PeriodoAguaResumenDTO {
     @Schema(description = "Consumo total acumulado por todas las casas en m3", example = "1180.50")
     private BigDecimal consumoTotalCasasM3;
 
+    @Schema(description = "Consumo acumulado en unidades de área común (ej. Caseta, Casa Club) absorbido por el condominio", example = "12.40")
+    private BigDecimal consumoAreasComunesM3;
+
     @Schema(description = "Consumo registrado en el macro-medidor central en m3", example = "1200.00")
     private BigDecimal consumoMacroMedidorM3;
 
@@ -58,8 +62,23 @@ public class PeriodoAguaResumenDTO {
     @Schema(description = "Monto total estimado a facturar a los residentes", example = "24500.00")
     private BigDecimal montoTotalFacturacionEstimado;
 
+    @Schema(description = "Monto del recibo oficial cargado en el macro-medidor del período", example = "23900.00")
+    private BigDecimal montoReciboOficial;
+
+    @Schema(description = "Diferencia monetaria entre recaudación estimada a residentes y recibo oficial (positivo = superávit, negativo = déficit)", example = "600.00")
+    private BigDecimal diferenciaRecaudacionVsRecibo;
+
+    @Schema(description = "Precio sugerido por m3 para equilibrar el recibo oficial descontando cuotas fijas", example = "33.86")
+    private BigDecimal precioSugeridoEquilibrioM3;
+
     @Schema(description = "Estatus general del período", example = "COMPLETO_LISTO_PARA_APROBAR")
     private String estatusPeriodo;
+
+    @Schema(description = "Fecha de toma de lectura más reciente capturada en el período (null si aún no hay capturas)", example = "2026-12-05")
+    private LocalDate fechaLectura;
+
+    @Schema(description = "Primera fecha de toma de lectura capturada en el período (útil cuando la captura abarca varios días)", example = "2026-12-05")
+    private LocalDate fechaPrimeraLectura;
 
     @Schema(description = "Fecha en que se aprobó el período (si ya fue aprobado)")
     private OffsetDateTime fechaAprobacion;

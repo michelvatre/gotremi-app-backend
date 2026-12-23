@@ -15,10 +15,7 @@ import java.util.UUID;
 @Entity
 @Table(
         name = "reservas_amenidad",
-        schema = "condominio",
-        uniqueConstraints = {
-                @UniqueConstraint(name = "uq_amenidad_fecha_horario", columnNames = {"tenant_id", "amenidad_id", "fecha_evento", "hora_inicio", "hora_fin"})
-        }
+        schema = "condominio"
 )
 @Getter
 @Setter
@@ -81,6 +78,9 @@ public class ReservaAmenidadEntity {
 
     @Column(name = "fecha_aprobacion")
     private OffsetDateTime fechaAprobacion;
+
+    @Column(name = "motivo_rechazo_cancelacion", columnDefinition = "TEXT")
+    private String motivoRechazoCancelacion;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

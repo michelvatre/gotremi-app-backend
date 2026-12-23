@@ -170,6 +170,9 @@ public class EmisionAutomaticaCargosServiceImpl implements EmisionAutomaticaCarg
         OffsetDateTime now = OffsetDateTime.now();
 
         for (CasaEntity casa : casasActivas) {
+            if (Boolean.TRUE.equals(casa.getEsAreaComun())) {
+                continue; // Unidades de área común no generan cuotas recurrentes
+            }
             boolean yaExiste = cargoCasaRepository
                     .existsByTenantIdAndCasaIdAndTipoCargoAndPeriodoAnioAndPeriodoMesAndEstatusNot(
                             tenantId,

@@ -3,6 +3,7 @@ package com.gotremi.modules.condominio.scheduler;
 import com.gotremi.modules.condominio.service.MorosidadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,6 +21,7 @@ public class MorosidadScheduler {
      * para evaluar cargos vencidos y aplicar recargos automáticos de morosidad.
      */
     @Scheduled(cron = "${condominio.morosidad.cron:0 30 2 * * *}")
+    @SchedulerLock(name = "morosidad_diaria", lockAtMostFor = "25m", lockAtLeastFor = "2m")
     public void ejecutarMorosidadProgramada() {
         log.info("⏰ [Scheduler Morosidad] Disparando evaluación programada de cargos vencidos y recargos.");
         try {
@@ -35,6 +37,7 @@ public class MorosidadScheduler {
      * Si el servidor estuvo apagado a la hora programada, evalúa y regulariza cargos vencidos al arrancar.
      */
     @EventListener(ApplicationReadyEvent.class)
+    @SchedulerLock(name = "morosidad_diaria", lockAtMostFor = "25m", lockAtLeastFor = "2m")
     public void ejecutarCatchUpAlIniciarServidor() {
         log.info("🚀 [Startup Morosidad Catch-Up] Verificando cargos vencidos pendientes de evaluación de morosidad...");
         try {

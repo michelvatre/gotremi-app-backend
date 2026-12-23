@@ -235,4 +235,18 @@ public interface PagoRepository extends JpaRepository<PagoEntity, UUID> {
             @Param("search") String search,
             Pageable pageable
     );
+
+    boolean existsByComprobanteUrl(String comprobanteUrl);
+
+    @Query("""
+        SELECT p FROM PagoEntity p
+        WHERE p.comprobanteUrl IS NOT NULL
+          AND p.comprobanteUrl <> ''
+          AND p.estatusPago IN :estatusList
+          AND COALESCE(p.fechaConciliacion, p.updatedAt, p.createdAt) < :fechaLimite
+    """)
+    List<PagoEntity> findPagosConciliadosConComprobanteAntiguos(
+            @Param("estatusList") Collection<EstatusPago> estatusList,
+            @Param("fechaLimite") OffsetDateTime fechaLimite
+    );
 }

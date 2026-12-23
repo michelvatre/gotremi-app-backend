@@ -9,7 +9,6 @@ import com.gotremi.modules.condominio.dto.SolicitudResidenteRequestDTO;
 import com.gotremi.modules.condominio.dto.UsuarioCasaActualizacionRequestDTO;
 import com.gotremi.modules.condominio.dto.UsuarioCasaResponseDTO;
 import com.gotremi.modules.condominio.enums.EstatusAprobacion;
-import com.gotremi.modules.condominio.enums.EstatusCasa;
 import com.gotremi.modules.condominio.enums.TipoRelacionUsuario;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.service.CasaService;
@@ -79,7 +78,7 @@ public class ResidenteCasaController {
                         HttpServletRequest request) {
 
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-                Page<CasaResponseDTO> response = casaService.listarCasasPaginado(tenantId, EstatusCasa.ACTIVA, query,
+                Page<CasaResponseDTO> response = casaService.listarCasasResidencialesDisponibles(tenantId, query,
                                 pageable);
 
                 return ResponseEntity.ok(ApiResponse.success(
