@@ -1,0 +1,111 @@
+name: ms-gotremi CD (Deploy / Rollback)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_env:
+        description: 'Ambiente destino (staging = QA, prod = Produccion)'
+        required: true
+        type: choice
+        options: [ staging, prod ]
+      image_digest:
+        description: 'Digest sha256:... (obligatorio en prod; vacio en staging = ultimo :development)'
+        required: false
+        type: string
+      version_label:
+        description: 'Etiqueta legible para auditoria (ej. v1.0.0 o rollback)'
+        required: false
+        type: string
+      stop_qa_after_prod:
+        description: 'Apagar contenedores QA despues de desplegar en PROD (libera RAM)'
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: read
+    concurrency:
+      group: deploy-${{ inputs.deploy_env }}-business
+      cancel-in-progress: false
+    steps:
+      - name: Login en GHCR (solo si hay que resolver digest de :development)
+        if: inputs.deploy_env == 'staging' && inputs.image_digest == ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validar digest y desplegar via SSH nativo (forced-command)
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_DEPLOY_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          DEPLOY_ENV: ${{ inputs.deploy_env }}
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
+          INPUT_DIGEST: ${{ inputs.image_digest }}
+          VERSION_LABEL: ${{ inputs.version_label }}
+          STOP_QA: ${{ inputs.stop_qa_after_prod }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -Eeuo pipefail
+          IMAGE_REPO_LOWER="${IMAGE_REPO,,}"
+
+          if [[ -n "$INPUT_DIGEST" ]]; then
+            TARGET_DIGEST="$INPUT_DIGEST"
+          elif [[ "$DEPLOY_ENV" == "staging" ]]; then
+            TARGET_DIGEST="$(docker buildx imagetools inspect "${IMAGE_REPO_LOWER}:development" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+            echo "Digest resuelto desde :development -> ${TARGET_DIGEST}"
+          else
+            echo "ERROR: En produccion debes especificar image_digest (sha256:...) aprobado en QA." >&2
+            exit 1
+          fi
+
+          if [[ ! "$TARGET_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "ERROR: Digest invalido (esperado sha256:<64 hex>): ${TARGET_DIGEST}" >&2
+            exit 1
+          fi
+
+          if [[ "$DEPLOY_ENV" == "prod" ]]; then
+            SERVICE="business-prod"
+          else
+            SERVICE="business-dev"
+          fi
+
+          VERSION="${VERSION_LABEL:-manual-${DEPLOY_ENV}}"
+          IMAGE_REF="${IMAGE_REPO_LOWER}@${TARGET_DIGEST}"
+
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)"
+          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
+
+          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "deploy ${DEPLOY_ENV} ${SERVICE} ${IMAGE_REF} ${VERSION} ${COMMIT_SHA:0:7} ${ACTOR}"
+
+          if [[ "$DEPLOY_ENV" == "prod" && "$STOP_QA" == "true" ]]; then
+            ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" "stop-qa"
+          fi
+
+          {
+            echo "### Despliegue / Rollback completado (\`${SERVICE}\`)"
+            echo "| Campo | Valor |"
+            echo "| :--- | :--- |"
+            echo "| Ambiente | \`${DEPLOY_ENV}\` |"
+            echo "| Version / Etiqueta | \`${VERSION}\` |"
+            echo "| Digest | \`${TARGET_DIGEST}\` |"
+            echo "| Ejecutado por | \`${ACTOR}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
