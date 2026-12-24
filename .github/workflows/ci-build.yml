@@ -1,4 +1,4 @@
-name: ms-gotremi DevSecOps CI/CD
+name: ms-gotremi CI (Build, Scan & Publish)
 
 on:
   pull_request:
@@ -6,46 +6,20 @@ on:
   push:
     branches: [ development ]
     tags: [ 'v*' ]
-  workflow_dispatch:
-    inputs:
-      deploy_env:
-        description: 'Ambiente destino (promocion o rollback)'
-        required: true
-        type: choice
-        options: [ prod, staging ]
-      image_digest:
-        description: 'Digest exacto aprobado en QA (sha256:...)'
-        required: true
-        type: string
-      version_label:
-        description: 'Etiqueta legible para auditoria (ej. v1.0.0 o rollback-20261222)'
-        required: false
-        type: string
-      stop_qa_after_prod:
-        description: 'Apagar contenedores QA despues de desplegar en PROD (libera RAM)'
-        required: false
-        type: boolean
-        default: true
 
 permissions: {}
 
 env:
   REGISTRY: ghcr.io
-  SERVICE_BASE: business
 
 jobs:
   build-scan-publish:
-    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
       pull-requests: read
-    outputs:
-      image_ref: ${{ steps.ref.outputs.image_ref }}
-      version_label: ${{ steps.autover.outputs.version }}
-      digest: ${{ steps.push.outputs.digest }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -182,9 +156,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
 
-      - name: Emitir digest inmutable y Job Summary
+      - name: Job Summary (digest inmutable para CD)
         if: github.event_name == 'push'
-        id: ref
         shell: bash
         env:
           IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
@@ -194,7 +167,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           IMAGE_REF="${IMAGE_REPO,,}@${DIGEST}"
-          echo "image_ref=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
           {
             echo "### Artefacto publicado (\`ms-gotremi\`)"
             echo "| Campo | Valor |"
@@ -203,93 +175,6 @@ jobs:
             echo "| Version automatica (\`version_label\`) | \`${VERSION}\` |"
             echo "| Digest (\`image_digest\`) | \`${DIGEST}\` |"
             echo "| Referencia completa | \`${IMAGE_REF}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  deploy-qa:
-    needs: build-scan-publish
-    if: github.event_name == 'push' && github.ref == 'refs/heads/development' && vars.ENABLE_VPS_DEPLOY == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: deploy-staging-business
-      cancel-in-progress: false
-    steps:
-      - name: Desplegar en Staging/QA (forced-command SSH nativo)
-        shell: bash
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_DEPLOY_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-          SERVICE: ${{ env.SERVICE_BASE }}-dev
-          IMAGE_REF: ${{ needs.build-scan-publish.outputs.image_ref }}
-          VERSION: ${{ needs.build-scan-publish.outputs.version_label }}
-          COMMIT_SHA: ${{ github.sha }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          set -Eeuo pipefail
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-          eval "$(ssh-agent -s)"
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
-          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "deploy staging ${SERVICE} ${IMAGE_REF} ${VERSION} ${COMMIT_SHA:0:7} ${ACTOR}"
-
-  promote-or-rollback:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: deploy-${{ inputs.deploy_env }}-business
-      cancel-in-progress: false
-    steps:
-      - name: Validar digest y ejecutar deploy/rollback via SSH nativo
-        shell: bash
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_DEPLOY_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
-          DEPLOY_ENV: ${{ inputs.deploy_env }}
-          SERVICE_BASE: ${{ env.SERVICE_BASE }}
-          IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
-          INPUT_DIGEST: ${{ inputs.image_digest }}
-          VERSION_LABEL: ${{ inputs.version_label }}
-          STOP_QA: ${{ inputs.stop_qa_after_prod }}
-          COMMIT_SHA: ${{ github.sha }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          set -Eeuo pipefail
-          if [[ ! "$INPUT_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "ERROR: image_digest invalido (esperado sha256:<64 hex>)" >&2
-            exit 1
-          fi
-          if [[ "$DEPLOY_ENV" == "prod" ]]; then
-            SERVICE="${SERVICE_BASE}-prod"
-          else
-            SERVICE="${SERVICE_BASE}-dev"
-          fi
-          VERSION="${VERSION_LABEL:-manual-promote}"
-          IMAGE_REF="${IMAGE_REPO,,}@${INPUT_DIGEST}"
-
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-          eval "$(ssh-agent -s)"
-          printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
-
-          ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "deploy ${DEPLOY_ENV} ${SERVICE} ${IMAGE_REF} ${VERSION} ${COMMIT_SHA:0:7} ${ACTOR}"
-
-          if [[ "$DEPLOY_ENV" == "prod" && "$STOP_QA" == "true" ]]; then
-            ssh -o StrictHostKeyChecking=yes -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" "stop-qa"
-          fi
-
-          {
-            echo "### Despliegue / Rollback completado (\`${SERVICE}\`)"
-            echo "- **Ambiente:** \`${DEPLOY_ENV}\`"
-            echo "- **Version / Etiqueta:** \`${VERSION}\`"
-            echo "- **Digest:** \`${INPUT_DIGEST}\`"
-            echo "- **Ejecutado por:** \`${ACTOR}\`"
+            echo ""
+            echo "Para desplegar en QA o PROD ejecuta el workflow **\`ms-gotremi CD (Deploy / Rollback)\`**."
           } >> "$GITHUB_STEP_SUMMARY"
