@@ -9,8 +9,6 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.time.LocalDate;
-
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -26,7 +24,7 @@ public class BillingRecurrenteScheduler {
     public void ejecutarEmisionRecurrenteProgramada() {
         log.info("⏰ [Scheduler Billing] Disparando escáner programado de cuotas y cargos recurrentes.");
         try {
-            int total = emisionAutomaticaService.reconciliarYEmitirCargosRecurrentes(LocalDate.now(), null);
+            int total = emisionAutomaticaService.reconciliarYEmitirCargosRecurrentes(null, null);
             log.info("⏰ [Scheduler Billing] Finalizado. {} cargos emitidos.", total);
         } catch (Exception e) {
             log.error("❌ [Scheduler Billing] Error durante la ejecución programada de cargos: {}", e.getMessage(), e);
@@ -42,7 +40,7 @@ public class BillingRecurrenteScheduler {
     public void ejecutarCatchUpAlIniciarServidor() {
         log.info("🚀 [Startup Billing Catch-Up] Verificando consistencia de cargos recurrentes del período actual...");
         try {
-            int total = emisionAutomaticaService.reconciliarYEmitirCargosRecurrentes(LocalDate.now(), null);
+            int total = emisionAutomaticaService.reconciliarYEmitirCargosRecurrentes(null, null);
             log.info("🚀 [Startup Billing Catch-Up] Verificación completada. {} cargos regularizados.", total);
         } catch (Exception e) {
             log.error("⚠️ [Startup Billing Catch-Up] No se pudo completar el catch-up inicial: {}", e.getMessage(), e);

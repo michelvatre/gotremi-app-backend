@@ -89,7 +89,6 @@ public class EmisionAutomaticaCargosServiceImpl implements EmisionAutomaticaCarg
 
         int anioActual = hoy.getYear();
         int mesActual = hoy.getMonthValue();
-        int diaActual = hoy.getDayOfMonth();
 
         log.info("Paso 1/4 - Iniciando reconciliación de cargos recurrentes. Fecha={}, TenantFiltro={}",
                 hoy, tenantIdFiltro != null ? tenantIdFiltro : "TODOS");
@@ -108,7 +107,7 @@ public class EmisionAutomaticaCargosServiceImpl implements EmisionAutomaticaCarg
         int totalCargosEmitidosGlobal = 0;
 
         for (CatalogoConceptoEntity concepto : conceptosRecurrentes) {
-            if (!aplicaParaEmision(concepto, diaActual, mesActual)) {
+            if (!aplicaParaEmision(concepto, hoy)) {
                 log.debug("Omitiendo concepto '{}' ({}) para fecha {}", concepto.getNombre(), concepto.getFrecuencia(),
                         hoy);
                 continue;
@@ -125,13 +124,15 @@ public class EmisionAutomaticaCargosServiceImpl implements EmisionAutomaticaCarg
         return totalCargosEmitidosGlobal;
     }
 
-    private boolean aplicaParaEmision(CatalogoConceptoEntity concepto, int diaActual, int mesActual) {
+    private boolean aplicaParaEmision(CatalogoConceptoEntity concepto, LocalDate hoy) {
         int diaCorte = concepto.getDiaCorteSugerido() != null ? concepto.getDiaCorteSugerido() : 1;
+        int diaCorteEfectivo = Math.min(Math.max(diaCorte, 1), hoy.lengthOfMonth());
         FrecuenciaConcepto frecuencia = concepto.getFrecuencia() != null ? concepto.getFrecuencia()
                 : FrecuenciaConcepto.EVENTUAL;
 
-        // Catch-up: Si el día actual ya alcanzó o superó el día de corte del período
-        boolean diaAlcanzado = diaActual >= diaCorte;
+        // Catch-up: Si el día actual ya alcanzó o superó el día de corte efectivo del período
+        boolean diaAlcanzado = hoy.getDayOfMonth() >= diaCorteEfectivo;
+        int mesActual = hoy.getMonthValue();
 
         return switch (frecuencia) {
             case MENSUAL -> diaAlcanzado;
@@ -161,7 +162,8 @@ public class EmisionAutomaticaCargosServiceImpl implements EmisionAutomaticaCarg
 
         int diaCorte = concepto.getDiaCorteSugerido() != null ? concepto.getDiaCorteSugerido() : 1;
         int maxDiaMes = hoy.lengthOfMonth();
-        LocalDate fechaEmision = LocalDate.of(anio, mes, Math.min(maxDiaMes, diaCorte));
+        int diaCorteEfectivo = Math.min(maxDiaMes, Math.max(diaCorte, 1));
+        LocalDate fechaEmision = LocalDate.of(anio, mes, diaCorteEfectivo);
         int diasVencimiento = concepto.getDiasParaVencimiento() != null ? concepto.getDiasParaVencimiento() : 10;
         LocalDate fechaVencimiento = fechaEmision.plusDays(diasVencimiento);
 

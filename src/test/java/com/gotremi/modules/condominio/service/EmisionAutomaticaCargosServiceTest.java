@@ -213,4 +213,98 @@ class EmisionAutomaticaCargosServiceTest {
         verify(cargoCasaRepository, never()).save(any());
         verify(pagoRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Día de corte 31 en abril (30 días): no debe emitir el día 29 y sí debe emitir el día 30")
+    void testReconciliarYEmitirCargosRecurrentes_DiaCorte31EnMesDe30Dias() {
+        conceptoMantenimiento.setDiaCorteSugerido(31);
+        when(catalogoRepository.findByTenantIdAndActivoTrueAndEsRecurrenteTrue(tenantId))
+                .thenReturn(List.of(conceptoMantenimiento));
+
+        // 29 de abril: aún no alcanza el último día efectivo (30)
+        int emitidosDia29 = emisionService.reconciliarYEmitirCargosRecurrentes(LocalDate.of(2026, 4, 29), tenantId);
+        assertEquals(0, emitidosDia29);
+        verify(cargoCasaRepository, never()).save(any());
+
+        // 30 de abril: debe emitir con fechaEmision = 2026-04-30
+        when(casaRepository.findByTenantIdAndEstatus(eq(tenantId), eq(EstatusCasa.ACTIVA), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(casa1)));
+        when(cargoCasaRepository.existsByTenantIdAndCasaIdAndTipoCargoAndPeriodoAnioAndPeriodoMesAndEstatusNot(
+                tenantId, casa1.getId(), TipoCargo.MTTO, 2026, 4, EstatusCargo.CANCELADO))
+                .thenReturn(false);
+        when(cargoCasaRepository.save(any(CargoCasaEntity.class))).thenAnswer(i -> {
+            CargoCasaEntity c = i.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        int emitidosDia30 = emisionService.reconciliarYEmitirCargosRecurrentes(LocalDate.of(2026, 4, 30), tenantId);
+        assertEquals(1, emitidosDia30);
+
+        ArgumentCaptor<CargoCasaEntity> captor = ArgumentCaptor.forClass(CargoCasaEntity.class);
+        verify(cargoCasaRepository, times(1)).save(captor.capture());
+        assertEquals(LocalDate.of(2026, 4, 30), captor.getValue().getFechaEmision());
+        assertEquals(LocalDate.of(2026, 5, 10), captor.getValue().getFechaVencimiento());
+    }
+
+    @Test
+    @DisplayName("Día de corte 31 en febrero no bisiesto (28 días): debe emitir el 28 con fechaEmision = 2026-02-28")
+    void testReconciliarYEmitirCargosRecurrentes_DiaCorte31EnFebreroNoBisiesto() {
+        conceptoMantenimiento.setDiaCorteSugerido(31);
+        LocalDate fechaRef = LocalDate.of(2026, 2, 28);
+
+        when(catalogoRepository.findByTenantIdAndActivoTrueAndEsRecurrenteTrue(tenantId))
+                .thenReturn(List.of(conceptoMantenimiento));
+        when(casaRepository.findByTenantIdAndEstatus(eq(tenantId), eq(EstatusCasa.ACTIVA), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(casa1)));
+        when(cargoCasaRepository.existsByTenantIdAndCasaIdAndTipoCargoAndPeriodoAnioAndPeriodoMesAndEstatusNot(
+                tenantId, casa1.getId(), TipoCargo.MTTO, 2026, 2, EstatusCargo.CANCELADO))
+                .thenReturn(false);
+        when(cargoCasaRepository.save(any(CargoCasaEntity.class))).thenAnswer(i -> {
+            CargoCasaEntity c = i.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        int emitidos = emisionService.reconciliarYEmitirCargosRecurrentes(fechaRef, tenantId);
+        assertEquals(1, emitidos);
+
+        ArgumentCaptor<CargoCasaEntity> captor = ArgumentCaptor.forClass(CargoCasaEntity.class);
+        verify(cargoCasaRepository, times(1)).save(captor.capture());
+        assertEquals(LocalDate.of(2026, 2, 28), captor.getValue().getFechaEmision());
+        assertEquals(LocalDate.of(2026, 3, 10), captor.getValue().getFechaVencimiento());
+    }
+
+    @Test
+    @DisplayName("Día de corte 31 en febrero bisiesto (29 días): no debe emitir el 28 y sí el 29")
+    void testReconciliarYEmitirCargosRecurrentes_DiaCorte31EnFebreroBisiesto() {
+        conceptoMantenimiento.setDiaCorteSugerido(31);
+        when(catalogoRepository.findByTenantIdAndActivoTrueAndEsRecurrenteTrue(tenantId))
+                .thenReturn(List.of(conceptoMantenimiento));
+
+        // 28 de febrero bisiesto: aún no alcanza el día 29
+        int emitidosDia28 = emisionService.reconciliarYEmitirCargosRecurrentes(LocalDate.of(2024, 2, 28), tenantId);
+        assertEquals(0, emitidosDia28);
+        verify(cargoCasaRepository, never()).save(any());
+
+        // 29 de febrero bisiesto: debe emitir con fechaEmision = 2024-02-29
+        when(casaRepository.findByTenantIdAndEstatus(eq(tenantId), eq(EstatusCasa.ACTIVA), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(casa1)));
+        when(cargoCasaRepository.existsByTenantIdAndCasaIdAndTipoCargoAndPeriodoAnioAndPeriodoMesAndEstatusNot(
+                tenantId, casa1.getId(), TipoCargo.MTTO, 2024, 2, EstatusCargo.CANCELADO))
+                .thenReturn(false);
+        when(cargoCasaRepository.save(any(CargoCasaEntity.class))).thenAnswer(i -> {
+            CargoCasaEntity c = i.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        int emitidosDia29 = emisionService.reconciliarYEmitirCargosRecurrentes(LocalDate.of(2024, 2, 29), tenantId);
+        assertEquals(1, emitidosDia29);
+
+        ArgumentCaptor<CargoCasaEntity> captor = ArgumentCaptor.forClass(CargoCasaEntity.class);
+        verify(cargoCasaRepository, times(1)).save(captor.capture());
+        assertEquals(LocalDate.of(2024, 2, 29), captor.getValue().getFechaEmision());
+        assertEquals(LocalDate.of(2024, 3, 10), captor.getValue().getFechaVencimiento());
+    }
 }

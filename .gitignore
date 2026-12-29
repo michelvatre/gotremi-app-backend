@@ -5,6 +5,11 @@
 # --- Documentacion interna / guias locales ---
 docs/
 
+# --- Memoria local de Antigravity (sin versionar) ---
+GEMINI.md
+BUSINESS_STATE.md
+API_HANDOFF.md
+
 # --- SonarQube / Analisis estatico local ---
 .sonar/
 .scannerwork/
