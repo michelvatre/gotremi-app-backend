@@ -22,6 +22,15 @@ public class FlywayConfig {
     @Value("${spring.flyway.locations:classpath:db/migration}")
     private String locations;
 
+    @Value("${spring.flyway.baseline-on-migrate:true}")
+    private boolean baselineOnMigrate;
+
+    @Value("${spring.flyway.out-of-order:true}")
+    private boolean outOfOrder;
+
+    @Value("${app.flyway.repair-on-migrate:false}")
+    private boolean repairOnMigrate;
+
     @Bean
     public Flyway flyway(DataSource dataSource) {
         Flyway flyway = Flyway.configure()
@@ -29,10 +38,12 @@ public class FlywayConfig {
                 .schemas(schemas)
                 .table(table)
                 .locations(locations)
-                .baselineOnMigrate(true)
-                .outOfOrder(true)
+                .baselineOnMigrate(baselineOnMigrate)
+                .outOfOrder(outOfOrder)
                 .load();
-        flyway.repair();
+        if (repairOnMigrate) {
+            flyway.repair();
+        }
         flyway.migrate();
         return flyway;
     }

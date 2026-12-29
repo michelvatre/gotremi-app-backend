@@ -79,9 +79,9 @@ jobs:
           fi
 
           if [[ "$DEPLOY_ENV" == "prod" ]]; then
-            SERVICE="business-prod"
+            SERVICE="ms-gotremi-prod"
           else
-            SERVICE="business-dev"
+            SERVICE="ms-gotremi-dev"
           fi
 
           VERSION="${VERSION_LABEL:-manual-${DEPLOY_ENV}}"

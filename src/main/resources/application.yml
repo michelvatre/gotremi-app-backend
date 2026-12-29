@@ -9,7 +9,9 @@ spring:
   application:
     name: ms-gotremi
   config:
-    import: optional:classpath:application-local.yml
+    import:
+      - optional:classpath:application-local.yml
+      - optional:configtree:/run/secrets/
   lifecycle:
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
 
