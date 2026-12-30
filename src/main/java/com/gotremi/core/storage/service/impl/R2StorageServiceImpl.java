@@ -229,7 +229,7 @@ public class R2StorageServiceImpl implements FileStorageService {
 
     @Override
     @Transactional(noRollbackFor = FileStorageException.class)
-    public FileResponseDTO confirmPresignedUpload(UUID fileId, String usuarioId, String tenantId, String clientIp) {
+    public FileResponseDTO confirmPresignedUpload(UUID fileId, String usuarioId, String tenantId, String clientIp, boolean esAdmin) {
         ArchivoEntity entity = archivoRepository.findById(fileId)
                 .filter(a -> !Boolean.TRUE.equals(a.getEliminado()))
                 .orElseThrow(() -> new FileStorageException(FileErrorCode.ERR_FILE_NOT_FOUND));
@@ -240,11 +240,7 @@ public class R2StorageServiceImpl implements FileStorageService {
             throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED);
         }
 
-        if (usuarioId != null && !usuarioId.isBlank() && !Objects.equals(entity.getCreadoPor(), usuarioId)) {
-            log.warn("Confirmación denegada: usuario distinto al iniciador. creadoPor={}, requestUsuario={}",
-                    entity.getCreadoPor(), usuarioId);
-            throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED);
-        }
+        validarAccesoArchivo(entity, usuarioId, esAdmin, true);
 
         if (ArchivoEntity.ESTATUS_ACTIVE.equalsIgnoreCase(entity.getEstatus())) {
             return mapToDTO(entity);
@@ -370,9 +366,10 @@ public class R2StorageServiceImpl implements FileStorageService {
 
     @Override
     @Transactional
-    public FileResponseDTO replaceFile(UUID id, MultipartFile file, String usuarioId, String tenantId, String clientIp) {
+    public FileResponseDTO replaceFile(UUID id, MultipartFile file, String usuarioId, String tenantId, String clientIp, boolean esAdmin) {
         log.debug("Paso 1/5 - Buscando archivo existente para reemplazo. id={}, tenant={}", id, tenantId);
         ArchivoEntity entity = findActiveFile(id, tenantId);
+        validarAccesoArchivo(entity, usuarioId, esAdmin, true);
 
         log.debug("Paso 2/5 - Validando nuevo archivo e inspeccionando Magic Bytes para módulo {}", entity.getModulo());
         FileValidator.ValidationResult validation = fileValidator.validateAndInspect(file, entity.getModulo());
@@ -413,17 +410,19 @@ public class R2StorageServiceImpl implements FileStorageService {
 
     @Override
     @Transactional(readOnly = true)
-    public FileResponseDTO getFileMetadata(UUID id, String tenantId) {
+    public FileResponseDTO getFileMetadata(UUID id, String tenantId, String usuarioId, boolean esAdmin) {
         log.debug("Consultando metadatos del archivo. id={}, tenant={}", id, tenantId);
         ArchivoEntity entity = findActiveFile(id, tenantId);
+        validarAccesoArchivo(entity, usuarioId, esAdmin, false);
         return mapToDTO(entity);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public PresignedUrlResponseDTO generatePresignedDownloadUrl(UUID id, String tenantId, String usuarioId, String clientIp) {
+    public PresignedUrlResponseDTO generatePresignedDownloadUrl(UUID id, String tenantId, String usuarioId, String clientIp, boolean esAdmin) {
         log.debug("Paso 1/3 - Buscando archivo para generación de Presigned URL. id={}, tenant={}", id, tenantId);
         ArchivoEntity entity = findActiveFile(id, tenantId);
+        validarAccesoArchivo(entity, usuarioId, esAdmin, false);
 
         int durationMinutes = properties.getPresignedUrlDurationMinutes() > 0
                 ? properties.getPresignedUrlDurationMinutes()
@@ -458,9 +457,10 @@ public class R2StorageServiceImpl implements FileStorageService {
 
     @Override
     @Transactional
-    public void deleteFile(UUID id, boolean permanent, String tenantId, String usuarioId, String clientIp) {
+    public void deleteFile(UUID id, boolean permanent, String tenantId, String usuarioId, String clientIp, boolean esAdmin) {
         log.debug("Paso 1/3 - Buscando archivo para eliminación. id={}, tenant={}, permanent={}", id, tenantId, permanent);
         ArchivoEntity entity = findActiveFile(id, tenantId);
+        validarAccesoArchivo(entity, usuarioId, esAdmin, true);
 
         if (permanent) {
             log.debug("Paso 2/3 - Eliminación física permanente de R2 y BD. storageKey={}", entity.getStorageKey());
@@ -494,15 +494,42 @@ public class R2StorageServiceImpl implements FileStorageService {
 
         if (archivoOpt.isPresent()) {
             ArchivoEntity entity = archivoOpt.get();
-            deleteFile(entity.getId(), permanent, tenantId != null ? tenantId : entity.getTenantId(), usuarioId, clientIp);
+            deleteFile(entity.getId(), permanent, tenantId != null ? tenantId : entity.getTenantId(), usuarioId, clientIp, true);
         } else {
             log.debug("No se encontró entidad de metadatos para la URL {}. Intentando eliminación silenciosa directa en R2 si aplica.", fileUrl);
+        }
+    }
+
+    /**
+     * Control anti-BOLA/IDOR sobre archivos dentro de un mismo tenant:
+     * - Administradores pueden leer/modificar cualquier archivo de su tenant.
+     * - Archivos públicos admiten lectura de metadatos/presigned-url a usuarios del tenant.
+     * - Archivos privados y cualquier modificación/eliminación/confirmación exigen ownership (creadoPor == usuarioId).
+     */
+    private void validarAccesoArchivo(ArchivoEntity entity, String usuarioId, boolean esAdmin, boolean esModificacion) {
+        if (esAdmin) {
+            return;
+        }
+        if (!esModificacion && Boolean.TRUE.equals(entity.getEsPublico())) {
+            return;
+        }
+        if (usuarioId == null || usuarioId.isBlank() || !Objects.equals(entity.getCreadoPor(), usuarioId)) {
+            log.warn("Seguridad BOLA/IDOR: Acceso denegado a archivo id={} (esModificacion={}, esPublico={}). creadoPor={}, requestUsuario={}",
+                    entity.getId(), esModificacion, entity.getEsPublico(), entity.getCreadoPor(), usuarioId);
+            throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED,
+                    "No tiene permisos para acceder o modificar este archivo.");
         }
     }
 
     @Override
     @Transactional(readOnly = true)
     public byte[] downloadPublicFile(UUID id) {
+        return downloadPublicFileWithMetadata(id).content();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FileDownloadDTO downloadPublicFileWithMetadata(UUID id) {
         log.debug("Descargando archivo público directamente. id={}", id);
         ArchivoEntity entity = archivoRepository.findActiveById(id)
                 .orElseThrow(() -> new FileStorageException(FileErrorCode.ERR_FILE_NOT_FOUND));
@@ -512,7 +539,13 @@ public class R2StorageServiceImpl implements FileStorageService {
             throw new FileStorageException(FileErrorCode.ERR_TENANT_ACCESS_DENIED, "El archivo solicitado no es de acceso público.");
         }
 
-        return fetchBytesFromR2(entity);
+        byte[] bytes = fetchBytesFromR2(entity);
+        return new FileDownloadDTO(
+                bytes,
+                entity.getMimeType(),
+                entity.getNombreOriginal(),
+                bytes.length
+        );
     }
 
     @Override

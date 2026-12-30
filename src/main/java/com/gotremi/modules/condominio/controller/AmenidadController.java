@@ -6,6 +6,7 @@ import com.gotremi.modules.condominio.dto.AmenidadDTO;
 import com.gotremi.modules.condominio.dto.AprobacionReservaDTO;
 import com.gotremi.modules.condominio.dto.ReservaAmenidadRequestDTO;
 import com.gotremi.modules.condominio.dto.ReservaAmenidadResponseDTO;
+import com.gotremi.modules.condominio.dto.ReservaCalendarioDTO;
 import com.gotremi.modules.condominio.enums.EstatusReserva;
 import com.gotremi.modules.condominio.exception.CondominioErrorCode;
 import com.gotremi.modules.condominio.service.AmenidadService;
@@ -171,7 +172,7 @@ public class AmenidadController {
         }
 
         @GetMapping("/reservas")
-        @PreAuthorize("hasAuthority('amenidades:update') or hasAuthority('reservar_amenidades:update') or hasAuthority('calendario_reservar_amenidades:read')")
+        @PreAuthorize("hasAuthority('amenidades:update') or hasAuthority('reservar_amenidades:update')")
         @Operation(summary = "Bandeja global paginada de reservaciones del condominio con filtros avanzados (Admin)", security = @SecurityRequirement(name = "BearerAuth"))
         public ResponseEntity<ApiResponse<Page<ReservaAmenidadResponseDTO>>> listarReservasGlobal(
                         @RequestParam(name = "search", required = false) String search,
@@ -197,6 +198,34 @@ public class AmenidadController {
                                 response,
                                 CondominioErrorCode.SUCCESS_AMENIDAD.getCodError(),
                                 CondominioErrorCode.SUCCESS_AMENIDAD.getDefaultMessage()));
+        }
+
+        @GetMapping("/calendario")
+        @PreAuthorize("hasAuthority('calendario_reservar_amenidades:read')")
+        @Operation(summary = "Calendario de ocupación de amenidades para residentes (sin PII, casa, motivo ni montos)", security = @SecurityRequirement(name = "BearerAuth"))
+        public ResponseEntity<ApiResponse<Page<ReservaCalendarioDTO>>> listarCalendarioOcupacion(
+                        @RequestParam(name = "amenidadId", required = false) UUID amenidadId,
+                        @RequestParam(name = "estatus", required = false) EstatusReserva estatus,
+                        @RequestParam(name = "fechaDesde", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaDesde,
+                        @RequestParam(name = "fechaHasta", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaHasta,
+                        @RequestParam(name = "page", defaultValue = "0") int page,
+                        @RequestParam(name = "size", defaultValue = "50") int size,
+                        @RequestParam(name = "sortBy", defaultValue = FIELD_FECHA_EVENTO) String sortBy,
+                        @RequestParam(name = "direction", defaultValue = "ASC") String direction,
+                        @Parameter(description = "Tenant ID") @RequestHeader(value = "x-client-id", required = false) String xClientId,
+                        Authentication authentication,
+                        HttpServletRequest request) {
+                String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
+                Pageable pageable = construirPageableReservas(page, size, sortBy, direction);
+
+                Page<ReservaCalendarioDTO> response = amenidadService.listarReservasGlobal(
+                                null, amenidadId, null, estatus, fechaDesde, fechaHasta, tenantId, pageable)
+                                .map(ReservaCalendarioDTO::fromResponse);
+
+                return ResponseEntity.ok(ApiResponse.success(
+                                response,
+                                CondominioErrorCode.SUCCESS_AMENIDAD.getCodError(),
+                                "Calendario de ocupación consultado exitosamente."));
         }
 
         @GetMapping("/reservas/{id}")
@@ -322,10 +351,15 @@ public class AmenidadController {
                         Authentication authentication,
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
+                boolean esAdmin = esAdministradorAmenidades(authentication);
                 Pageable pageable = construirPageableReservas(page, size, sortBy, direction);
 
                 Page<ReservaAmenidadResponseDTO> response = amenidadService.listarReservasPorAmenidad(
                                 amenidadId, estatus, fechaDesde, fechaHasta, tenantId, pageable);
+
+                if (!esAdmin) {
+                        response = response.map(this::redactarDatosPrivadosReserva);
+                }
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 response,
@@ -383,6 +417,21 @@ public class AmenidadController {
                         case "amenidad", "nombreAmenidad" -> "amenidad.nombre";
                         default -> FIELD_FECHA_EVENTO;
                 };
+        }
+
+        private ReservaAmenidadResponseDTO redactarDatosPrivadosReserva(ReservaAmenidadResponseDTO dto) {
+                if (dto == null) {
+                        return null;
+                }
+                return ReservaAmenidadResponseDTO.builder()
+                                .id(dto.getId())
+                                .amenidadId(dto.getAmenidadId())
+                                .nombreAmenidad(dto.getNombreAmenidad())
+                                .fechaEvento(dto.getFechaEvento())
+                                .horaInicio(dto.getHoraInicio())
+                                .horaFin(dto.getHoraFin())
+                                .estatus(dto.getEstatus())
+                                .build();
         }
 
         private boolean esAdministradorAmenidades(Authentication authentication) {

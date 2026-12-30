@@ -4,6 +4,7 @@ import com.gotremi.core.notification.exception.NotificationErrorCode;
 import com.gotremi.core.notification.exception.NotificationException;
 import com.gotremi.core.security.AdminAuthorityEvaluator;
 import com.gotremi.core.security.JwtAuthoritiesConverter;
+import com.gotremi.core.security.JwtBlacklistService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.Message;
@@ -37,6 +38,7 @@ public class TenantChannelInterceptor implements ChannelInterceptor {
 
     private final JwtDecoder jwtDecoder;
     private final JwtAuthoritiesConverter jwtAuthoritiesConverter;
+    private final JwtBlacklistService jwtBlacklistService;
     private final ConcurrentHashMap<String, AtomicInteger> sessionSubscriptions = new ConcurrentHashMap<>();
 
     @Override
@@ -99,12 +101,19 @@ public class TenantChannelInterceptor implements ChannelInterceptor {
                         "Token JWT incompleto: se requieren los claims sub y client_id.");
             }
 
+            String jti = jwt.getId();
+            String tokenHash = (jti == null || jti.isBlank()) && jwtBlacklistService != null
+                    ? jwtBlacklistService.sha256Hex(rawToken)
+                    : null;
+
             StompPrincipal stompPrincipal = new StompPrincipal(
                     userId.trim(),
                     clientId.trim(),
                     username != null && !username.isBlank() ? username.trim() : userId.trim(),
                     authToken != null ? authToken.getAuthorities() : List.of(),
-                    jwt.getExpiresAt()
+                    jwt.getExpiresAt(),
+                    jti,
+                    tokenHash
             );
 
             if (accessor.isMutable()) {
@@ -141,6 +150,13 @@ public class TenantChannelInterceptor implements ChannelInterceptor {
             log.warn("[WebSocket Security] Suscripción rechazada: JWT expirado. Usuario={}, Sesión={}",
                     principal.getName(), accessor.getSessionId());
             throw new AccessDeniedException("La sesión WebSocket ha expirado. Reconecte con un token vigente.");
+        }
+
+        if (jwtBlacklistService != null
+                && jwtBlacklistService.isRevokedByJtiOrHash(principal.getJti(), principal.getTokenHash())) {
+            log.warn("[WebSocket Security] Suscripción rechazada: JWT revocado en blacklist. Usuario={}, Sesión={}",
+                    principal.getName(), accessor.getSessionId());
+            throw new AccessDeniedException("La sesión WebSocket fue revocada. Reconecte con un token vigente.");
         }
 
         String destination = accessor.getDestination();

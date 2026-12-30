@@ -143,6 +143,7 @@ class R2StorageServiceTest {
                 .tamanioBytes(1024L)
                 .esPublico(false)
                 .eliminado(false)
+                .creadoPor("usr-1")
                 .build();
 
         when(archivoRepository.findActiveById(fileId)).thenReturn(Optional.of(entity));
@@ -345,5 +346,104 @@ class R2StorageServiceTest {
         assertEquals("SYSTEM_CLEANUP", expired.getActualizadoPor());
         verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
         verify(archivoRepository).save(expired);
+    }
+
+    @Test
+    @DisplayName("Debe descargar archivo público con su mimeType y metadatos reales")
+    void shouldDownloadPublicFileWithMetadata() {
+        UUID fileId = UUID.randomUUID();
+        byte[] content = new byte[]{10, 20, 30};
+        ArchivoEntity publicFile = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId("tenant-123")
+                .nombreOriginal("logo.png")
+                .mimeType("image/png")
+                .storageKey("public/tenants/tenant-123/IMAGEN/logo.png")
+                .bucketName("test-bucket")
+                .esPublico(true)
+                .eliminado(false)
+                .build();
+
+        when(archivoRepository.findActiveById(fileId)).thenReturn(Optional.of(publicFile));
+        when(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
+                .thenReturn(ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), content));
+
+        com.gotremi.core.storage.dto.FileDownloadDTO dto = storageService.downloadPublicFileWithMetadata(fileId);
+
+        assertEquals("image/png", dto.mimeType());
+        assertEquals("logo.png", dto.filename());
+        assertEquals(3L, dto.sizeBytes());
+        assertEquals(3, dto.content().length);
+    }
+
+    @Test
+    @DisplayName("DIN-02 BOLA/IDOR: usuario no dueño ni admin no puede leer ni modificar archivo privado")
+    void shouldDenyNonOwnerOnPrivateFile() {
+        UUID fileId = UUID.randomUUID();
+        ArchivoEntity privado = ArchivoEntity.builder()
+                .id(fileId)
+                .tenantId("tenant-123")
+                .modulo("ACREDITACIONES")
+                .nombreOriginal("ine.pdf")
+                .storageKey("private/tenants/tenant-123/ACREDITACIONES/" + fileId + ".pdf")
+                .bucketName("test-bucket")
+                .esPublico(false)
+                .eliminado(false)
+                .creadoPor("usr-owner")
+                .build();
+
+        when(archivoRepository.findActiveById(fileId)).thenReturn(Optional.of(privado));
+        MockMultipartFile file = new MockMultipartFile("file", "fake.pdf", "application/pdf", new byte[]{1, 2});
+
+        assertThrows(FileStorageException.class,
+                () -> storageService.getFileMetadata(fileId, "tenant-123", "usr-other", false));
+        assertThrows(FileStorageException.class,
+                () -> storageService.generatePresignedDownloadUrl(fileId, "tenant-123", "usr-other", "127.0.0.1", false));
+        assertThrows(FileStorageException.class,
+                () -> storageService.replaceFile(fileId, file, "usr-other", "tenant-123", "127.0.0.1", false));
+        assertThrows(FileStorageException.class,
+                () -> storageService.deleteFile(fileId, false, "tenant-123", "usr-other", "127.0.0.1", false));
+    }
+
+    @Test
+    @DisplayName("DIN-02: admin sí puede consultar/eliminar archivo privado y otro usuario puede leer archivo público pero no modificarlo")
+    void shouldAllowAdminAndPublicReadOnly() {
+        UUID privateId = UUID.randomUUID();
+        ArchivoEntity privado = ArchivoEntity.builder()
+                .id(privateId)
+                .tenantId("tenant-123")
+                .modulo("ACREDITACIONES")
+                .nombreOriginal("ine.pdf")
+                .storageKey("private/tenants/tenant-123/ACREDITACIONES/" + privateId + ".pdf")
+                .bucketName("test-bucket")
+                .esPublico(false)
+                .eliminado(false)
+                .creadoPor("usr-owner")
+                .build();
+
+        UUID publicId = UUID.randomUUID();
+        ArchivoEntity publico = ArchivoEntity.builder()
+                .id(publicId)
+                .tenantId("tenant-123")
+                .modulo("IMAGEN")
+                .nombreOriginal("banner.png")
+                .storageKey("public/tenants/tenant-123/IMAGEN/" + publicId + ".png")
+                .bucketName("test-bucket")
+                .esPublico(true)
+                .eliminado(false)
+                .creadoPor("usr-owner")
+                .build();
+
+        when(archivoRepository.findActiveById(privateId)).thenReturn(Optional.of(privado));
+        when(archivoRepository.findActiveById(publicId)).thenReturn(Optional.of(publico));
+        when(archivoRepository.save(any(ArchivoEntity.class))).thenAnswer(i -> i.getArgument(0));
+
+        assertEquals(privateId, storageService.getFileMetadata(privateId, "tenant-123", "usr-admin", true).getId());
+        storageService.deleteFile(privateId, false, "tenant-123", "usr-admin", "127.0.0.1", true);
+        assertTrue(privado.getEliminado());
+
+        assertEquals(publicId, storageService.getFileMetadata(publicId, "tenant-123", "usr-other", false).getId());
+        assertThrows(FileStorageException.class,
+                () -> storageService.deleteFile(publicId, false, "tenant-123", "usr-other", "127.0.0.1", false));
     }
 }

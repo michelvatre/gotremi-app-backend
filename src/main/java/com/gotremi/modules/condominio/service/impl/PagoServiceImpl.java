@@ -78,12 +78,23 @@ public class PagoServiceImpl implements PagoService {
     @Override
     @Transactional
     public PreferenciaPagoResponseDTO crearPreferenciaCheckoutPro(CrearPreferenciaPagoRequestDTO request,
-            String tenantId, UUID usuarioId) {
+            String tenantId, UUID usuarioId, boolean esAdmin) {
         log.debug("Paso 1/6 - Validando casa y configuración de Mercado Pago. tenantId={}, casaId={}", tenantId,
                 request.getCasaId());
 
         CasaEntity casa = casaRepository.findByTenantIdAndId(tenantId, request.getCasaId())
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_CASA_NOT_FOUND));
+
+        if (!esAdmin) {
+            boolean perteneceACasa = usuarioId != null && usuarioCasaRepository
+                    .existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                            tenantId, usuarioId, casa.getId(), ESTATUS_APROBADOS);
+            if (!perteneceACasa) {
+                log.warn("Bloqueo anti-IDOR/BOLA: usuario {} intentó crear preferencia Checkout Pro para casa {} sin vinculación aprobada",
+                        usuarioId, casa.getId());
+                throw new CondominioException(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO);
+            }
+        }
 
         PasarelaPagoConfigEntity pasarelaConfig = pasarelaConfigRepository
                 .findByTenantIdAndEsPredeterminadaTrueAndActivoTrue(tenantId)
@@ -535,6 +546,13 @@ public class PagoServiceImpl implements PagoService {
             return;
         }
 
+        if (xSignature == null || xSignature.isBlank() || xRequestId == null || xRequestId.isBlank()) {
+            log.error(
+                    "ALERTA DE SEGURIDAD: Webhook Mercado Pago sin cabeceras obligatorias x-signature o x-request-id para paymentId={}. Rechazando (fail-closed).",
+                    paymentId);
+            return;
+        }
+
         log.debug(
                 "Paso 2/5 - Localizando configuración de pasarela y consultando API oficial de Mercado Pago para paymentId={}",
                 paymentId);
@@ -599,18 +617,22 @@ public class PagoServiceImpl implements PagoService {
             return;
         }
 
-        // Paso 3/5 - Validación Criptográfica de la firma (HMAC-SHA256)
+        // Paso 3/5 - Validación Criptográfica de la firma (HMAC-SHA256, fail-closed)
         log.debug("Paso 3/5 - Validando autenticidad e integridad de la firma criptográfica x-signature");
         String webhookSecret = configUtilizada.getEffectiveWebhookSecret();
-        if (xSignature != null && webhookSecret != null && !webhookSecret.isBlank()) {
-            boolean firmaValida = MercadoPagoSecurityValidator.validarFirma(xSignature, xRequestId, paymentId,
-                    webhookSecret);
-            if (!firmaValida) {
-                log.error(
-                        "ALERTA DE SEGURIDAD: Firma criptográfica x-signature INVÁLIDA para paymentId={}. Rechazando webhook.",
-                        paymentId);
-                return;
-            }
+        if (webhookSecret == null || webhookSecret.isBlank()) {
+            log.error(
+                    "ALERTA DE SEGURIDAD: webhookSecret no configurado para tenant={}. Rechazando webhook paymentId={} (fail-closed).",
+                    configUtilizada.getTenantId(), paymentId);
+            return;
+        }
+        boolean firmaValida = MercadoPagoSecurityValidator.validarFirma(xSignature, xRequestId, paymentId,
+                webhookSecret);
+        if (!firmaValida) {
+            log.error(
+                    "ALERTA DE SEGURIDAD: Firma criptográfica x-signature ausente o INVÁLIDA para paymentId={}. Rechazando webhook.",
+                    paymentId);
+            return;
         }
 
         // Paso 4/5 - Localización del pago en base de datos
@@ -679,10 +701,12 @@ public class PagoServiceImpl implements PagoService {
 
     @Override
     @Transactional
-    public PagoResponseDTO verificarYConciliarConPasarela(UUID pagoId, String tenantId, UUID usuarioId) {
+    public PagoResponseDTO verificarYConciliarConPasarela(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin) {
         log.debug("Paso 1/4 - Verificando pago con pasarela bajo demanda. pagoId={}, tenantId={}", pagoId, tenantId);
         PagoEntity pago = pagoRepository.findByTenantIdAndId(tenantId, pagoId)
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_PAGO_NOT_FOUND));
+
+        validarAccesoPago(pago, tenantId, usuarioId, esAdmin);
 
         if (pago.getEstatusPago() == EstatusPago.APROBADO) {
             log.info("El pago ID={} ya se encuentra APROBADO y conciliado previamente.", pagoId);
@@ -842,14 +866,41 @@ public class PagoServiceImpl implements PagoService {
 
     @Override
     @Transactional(readOnly = true)
-    public PagoResponseDTO obtenerPagoPorId(UUID pagoId, String tenantId) {
+    public PagoResponseDTO obtenerPagoPorId(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin) {
         log.debug("Consultando pago por ID. pagoId={}, tenantId={}", pagoId, tenantId);
         PagoEntity pago = pagoRepository.findByTenantIdAndId(tenantId, pagoId)
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_PAGO_NOT_FOUND));
 
+        validarAccesoPago(pago, tenantId, usuarioId, esAdmin);
+
         List<PagoDetalleCargoEntity> detalles = pagoDetalleCargoRepository.findByTenantIdAndPagoId(tenantId,
                 pago.getId());
         return toDTO(pago, detalles);
+    }
+
+    /**
+     * Control anti-IDOR/BOLA sobre consultas y conciliación bajo demanda de pagos:
+     * - Administradores pueden operar sobre cualquier pago del tenant.
+     * - Residentes únicamente sobre pagos propios (usuarioPagaId) o de una casa con vinculación aprobada.
+     */
+    private void validarAccesoPago(PagoEntity pago, String tenantId, UUID usuarioId, boolean esAdmin) {
+        if (esAdmin) {
+            return;
+        }
+        if (usuarioId != null && usuarioId.equals(pago.getUsuarioPagaId())) {
+            return;
+        }
+        if (usuarioId != null && pago.getCasa() != null && pago.getCasa().getId() != null) {
+            boolean perteneceACasa = usuarioCasaRepository
+                    .existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                            tenantId, usuarioId, pago.getCasa().getId(), ESTATUS_APROBADOS);
+            if (perteneceACasa) {
+                return;
+            }
+        }
+        log.warn("Bloqueo anti-IDOR/BOLA en Pagos: usuario {} intentó acceder al pago {} sin autorización",
+                usuarioId, pago.getId());
+        throw new CondominioException(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO);
     }
 
     @Override
@@ -1241,11 +1292,13 @@ public class PagoServiceImpl implements PagoService {
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] generarPdfComprobantePago(UUID pagoId, String tenantId) {
+    public byte[] generarPdfComprobantePago(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin) {
         log.debug("Generando PDF de comprobante de pago. pagoId={}, tenantId={}", pagoId, tenantId);
 
         PagoEntity pago = pagoRepository.findByTenantIdAndId(tenantId, pagoId)
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_PAGO_NOT_FOUND));
+
+        validarAccesoPago(pago, tenantId, usuarioId, esAdmin);
 
         CasaEntity casa = pago.getCasa();
         List<PagoDetalleCargoEntity> detalles = pagoDetalleCargoRepository.findByTenantIdAndPagoId(tenantId,

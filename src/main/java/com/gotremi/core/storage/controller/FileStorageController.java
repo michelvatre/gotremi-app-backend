@@ -2,6 +2,8 @@ package com.gotremi.core.storage.controller;
 
 import com.gotremi.core.response.ApiResponse;
 import com.gotremi.core.response.ErrorNotificationResponse;
+import com.gotremi.core.security.AdminAuthorityEvaluator;
+import com.gotremi.core.storage.dto.FileDownloadDTO;
 import com.gotremi.core.storage.dto.FileResponseDTO;
 import com.gotremi.core.storage.dto.FileUploadRequestDTO;
 import com.gotremi.core.storage.dto.PresignedUploadRequestDTO;
@@ -118,8 +120,9 @@ public class FileStorageController {
         String usuarioId = extractUserId(authentication);
         String tenantId = extractTenantId(xClientId, authentication, request);
         String clientIp = extractClientIp(request);
+        boolean esAdmin = AdminAuthorityEvaluator.isAdmin(authentication);
 
-        FileResponseDTO response = fileStorageService.confirmPresignedUpload(id, usuarioId, tenantId, clientIp);
+        FileResponseDTO response = fileStorageService.confirmPresignedUpload(id, usuarioId, tenantId, clientIp, esAdmin);
 
         return ResponseEntity.ok(ApiResponse.success(response, FileErrorCode.SUCCESS_CONFIRM_UPLOAD.getCodError(),
                 FileErrorCode.SUCCESS_CONFIRM_UPLOAD.getDefaultMessage()));
@@ -137,8 +140,9 @@ public class FileStorageController {
         String usuarioId = extractUserId(authentication);
         String tenantId = extractTenantId(xClientId, authentication, request);
         String clientIp = extractClientIp(request);
+        boolean esAdmin = AdminAuthorityEvaluator.isAdmin(authentication);
 
-        FileResponseDTO response = fileStorageService.replaceFile(id, file, usuarioId, tenantId, clientIp);
+        FileResponseDTO response = fileStorageService.replaceFile(id, file, usuarioId, tenantId, clientIp, esAdmin);
 
         return ResponseEntity.ok(ApiResponse.success(response, FileErrorCode.SUCCESS_UPDATE.getCodError(),
                 FileErrorCode.SUCCESS_UPDATE.getDefaultMessage()));
@@ -152,8 +156,10 @@ public class FileStorageController {
             Authentication authentication,
             HttpServletRequest request) {
 
+        String usuarioId = extractUserId(authentication);
         String tenantId = extractTenantId(xClientId, authentication, request);
-        FileResponseDTO response = fileStorageService.getFileMetadata(id, tenantId);
+        boolean esAdmin = AdminAuthorityEvaluator.isAdmin(authentication);
+        FileResponseDTO response = fileStorageService.getFileMetadata(id, tenantId, usuarioId, esAdmin);
 
         return ResponseEntity
                 .ok(ApiResponse.success(response, "COF-OPER-000", "Metadatos del archivo consultados exitosamente."));
@@ -170,9 +176,10 @@ public class FileStorageController {
         String usuarioId = extractUserId(authentication);
         String tenantId = extractTenantId(xClientId, authentication, request);
         String clientIp = extractClientIp(request);
+        boolean esAdmin = AdminAuthorityEvaluator.isAdmin(authentication);
 
         PresignedUrlResponseDTO response = fileStorageService.generatePresignedDownloadUrl(id, tenantId, usuarioId,
-                clientIp);
+                clientIp, esAdmin);
 
         return ResponseEntity.ok(ApiResponse.success(response, FileErrorCode.SUCCESS_DOWNLOAD_PRESIGNED.getCodError(),
                 FileErrorCode.SUCCESS_DOWNLOAD_PRESIGNED.getDefaultMessage()));
@@ -190,22 +197,39 @@ public class FileStorageController {
         String usuarioId = extractUserId(authentication);
         String tenantId = extractTenantId(xClientId, authentication, request);
         String clientIp = extractClientIp(request);
+        boolean esAdmin = AdminAuthorityEvaluator.isAdmin(authentication);
 
-        fileStorageService.deleteFile(id, permanent, tenantId, usuarioId, clientIp);
+        fileStorageService.deleteFile(id, permanent, tenantId, usuarioId, clientIp, esAdmin);
 
         return ResponseEntity.ok(ApiResponse.success(null, FileErrorCode.SUCCESS_DELETE.getCodError(),
                 FileErrorCode.SUCCESS_DELETE.getDefaultMessage()));
     }
 
     @GetMapping("/public/{id}")
-    @Operation(summary = "Descarga de archivo público", description = "Sirve directamente un archivo marcado como público con caché HTTP.")
+    @Operation(summary = "Descarga de archivo público", description = "Sirve directamente un archivo marcado como público con caché HTTP y cabeceras de seguridad.")
     public ResponseEntity<byte[]> downloadPublicFile(@PathVariable("id") UUID id) {
-        byte[] fileBytes = fileStorageService.downloadPublicFile(id);
+        FileDownloadDTO fileDownload = fileStorageService.downloadPublicFileWithMetadata(id);
+        String rawMime = fileDownload.mimeType() != null ? fileDownload.mimeType().trim().toLowerCase() : "";
+        boolean isSvgLegacy = rawMime.contains("svg");
+
+        MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        if (!isSvgLegacy && !rawMime.isBlank()) {
+            try {
+                mediaType = MediaType.parseMediaType(rawMime);
+            } catch (IllegalArgumentException ignored) {
+                mediaType = MediaType.APPLICATION_OCTET_STREAM;
+            }
+        }
+
+        String disposition = isSvgLegacy ? "attachment" : "inline";
 
         return ResponseEntity.ok()
+                .contentType(mediaType)
                 .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .body(fileBytes);
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition)
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox; default-src 'none'")
+                .body(fileDownload.content());
     }
 
     private String extractUserId(Authentication authentication) {

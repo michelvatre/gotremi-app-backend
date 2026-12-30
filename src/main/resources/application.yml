@@ -10,7 +10,7 @@ spring:
     name: ms-gotremi
   config:
     import:
-      - optional:classpath:application-local.yml
+      - optional:file:.env[.properties]
       - optional:configtree:/run/secrets/
   lifecycle:
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:30s}
@@ -88,6 +88,16 @@ spring:
   thymeleaf:
     check-template-location: false
 
+  # Redis (solo lectura blacklist JWT de ms-oauth2; usuario ACL gotremi_ro)
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      username: ${SPRING_DATA_REDIS_USERNAME:}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      database: ${SPRING_DATA_REDIS_DATABASE:0}
+      timeout: ${SPRING_DATA_REDIS_TIMEOUT:500ms}
+
 # Actuator & Health Probes (Liveness / Readiness)
 management:
   endpoints:
@@ -104,6 +114,8 @@ management:
       enabled: true
     readinessstate:
       enabled: true
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
 
 # Documentación Swagger / OpenAPI
 springdoc:
@@ -137,7 +149,7 @@ cloud:
     # Listas Blancas Dinámicas por Categoría (100% Configurable vía Variables de Entorno)
     categories:
       IMAGEN:
-        allowed-mimes: ${R2_CAT_IMAGEN_ALLOWED_MIMES:image/jpeg,image/png,image/webp,image/heic,image/heif,image/svg+xml,image/x-icon,image/vnd.microsoft.icon}
+        allowed-mimes: ${R2_CAT_IMAGEN_ALLOWED_MIMES:image/jpeg,image/png,image/webp,image/heic,image/heif,image/x-icon,image/vnd.microsoft.icon}
         max-size-mb: ${R2_CAT_IMAGEN_MAX_SIZE_MB:5}
       VIDEO:
         # Formatos estándar y Apple iOS iPhone (.mov via video/quicktime, .m4v, .mp4, etc.)
@@ -164,6 +176,14 @@ cloud:
 # Configuración de Seguridad y CORS (100% Configurable vía Variables de Entorno - 0 Hardcode)
 app:
   security:
+    admin-alias: ${APP_ADMIN_ALIAS:admon}
+    admin-client-id: ${APP_ADMIN_CLIENT_ID:}
+    jwt:
+      blacklist:
+        enabled: ${JWT_BLACKLIST_ENABLED:false}
+        fail-closed: ${JWT_BLACKLIST_FAIL_CLOSED:false}
+        jti-prefix: ${JWT_BLACKLIST_JTI_PREFIX:oauth:blacklist:jti:}
+        token-prefix: ${JWT_BLACKLIST_TOKEN_PREFIX:oauth:blacklist:token:}
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://admon.localhost:4200,http://mallorca1.localhost:4200,http://localhost:3000,http://127.0.0.1:4200,http://*.localhost:*,http://*.localtest.me:*}
       allowed-methods: ${CORS_ALLOWED_METHODS:GET,POST,PUT,DELETE,PATCH,OPTIONS}
@@ -182,7 +202,7 @@ app:
       token-uri: ${M2M_TOKEN_URI:${AUTH_SERVER_URL:${AUTH_SERVER_ISSUER_URI:http://localhost:8080}}/oauth2/token}
       client-id: ${M2M_CLIENT_ID:}
       client-secret: ${M2M_CLIENT_SECRET:}
-      scope: ${M2M_ROLE_SYNC_SCOPE:internal_roles:sync}
+      scope: ${M2M_SCOPE:${M2M_ROLE_SYNC_SCOPE:internal_roles:sync internal_users:lookup}}
       propietario-role-identifier: ${M2M_PROPIETARIO_ROLE_CODE:PROPIETARIO}
       max-retries: ${M2M_MAX_RETRIES:2}
       retry-backoff-ms: ${M2M_RETRY_BACKOFF_MS:300}

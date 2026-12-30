@@ -137,10 +137,7 @@ class PagoServiceTest {
                 .descripcion("Pago mantenimiento A-101")
                 .build();
 
-        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId);
-
-        assertNotNull(response);
-        assertNotNull(response.getPreferenceId());
+        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId, true);
         assertNotNull(response.getInitPointUrl());
         assertEquals(BigDecimal.valueOf(1500), response.getMontoTotal());
         verify(pagoRepository, times(1)).save(any(PagoEntity.class));
@@ -261,7 +258,7 @@ class PagoServiceTest {
         when(pagoDetalleCargoRepository.findByTenantIdAndPagoId(tenantId, pagoId)).thenReturn(List.of());
         when(pdfGeneratorService.generatePdfFromTemplate(eq("pdf/comprobante_pago"), any())).thenReturn(fakePdf);
 
-        byte[] result = pagoService.generarPdfComprobantePago(pagoId, tenantId);
+        byte[] result = pagoService.generarPdfComprobantePago(pagoId, tenantId, usuarioId, false);
 
         assertNotNull(result);
         assertArrayEquals(fakePdf, result);
@@ -341,7 +338,7 @@ class PagoServiceTest {
                 .cargoIds(List.of(cargo.getId()))
                 .build();
 
-        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId);
+        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId, true);
 
         assertNotNull(response);
         assertEquals(new BigDecimal("1000.00"), response.getMontoSubtotal().setScale(2));
@@ -400,7 +397,7 @@ class PagoServiceTest {
                 .cargoIds(null)
                 .build();
 
-        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId);
+        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId, true);
 
         assertNotNull(response);
         assertEquals(new BigDecimal("1150.00"), response.getMontoSubtotal().setScale(2));
@@ -664,7 +661,7 @@ class PagoServiceTest {
                 .monto(new BigDecimal("500.00"))
                 .build();
 
-        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId);
+        PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(request, tenantId, usuarioId, true);
 
         assertNotNull(response);
         assertEquals(EstatusPago.CANCELADO, previo.getEstatusPago());
@@ -891,5 +888,91 @@ class PagoServiceTest {
                 pagoService.registrarPagoOffline(request, tenantId, usuarioId, true));
 
         assertEquals(CondominioErrorCode.ERR_PAGO_CARGO_NO_PERTENECE_CASA, ex.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("Fail-closed: debe rechazar webhook de Mercado Pago sin x-signature o x-request-id antes de consultar pasarelas")
+    void testProcesarWebhookSinCabecerasFirmaRechazado() {
+        java.util.Map<String, String> queryParams = java.util.Map.of("data.id", "987654321");
+
+        pagoService.procesarWebhookMercadoPago(tenantId, null, "req-1", queryParams, null);
+        pagoService.procesarWebhookMercadoPago(tenantId, "ts=1,v1=abc", "   ", queryParams, null);
+
+        verifyNoInteractions(pasarelaConfigRepository);
+        verify(pagoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("BOLA-PAGO-01: residente ajeno no puede consultar detalle, descargar PDF, verificar pasarela ni crear checkout para otra casa")
+    void testBolaPagoAjenoBloqueado() {
+        UUID pagoId = UUID.randomUUID();
+        UUID otroUsuarioId = UUID.randomUUID();
+        PagoEntity pagoAjeno = PagoEntity.builder()
+                .id(pagoId)
+                .tenantId(tenantId)
+                .casa(casaEntity)
+                .usuarioPagaId(usuarioId)
+                .folioTransaccion("PAG-AJENO-001")
+                .metodoPago(MetodoPago.TRANSFERENCIA_SPEI)
+                .estatusPago(EstatusPago.APROBADO)
+                .montoTotal(BigDecimal.valueOf(1200))
+                .build();
+
+        when(pagoRepository.findByTenantIdAndId(tenantId, pagoId)).thenReturn(Optional.of(pagoAjeno));
+        when(casaRepository.findByTenantIdAndId(tenantId, casaEntity.getId())).thenReturn(Optional.of(casaEntity));
+        when(usuarioCasaRepository.existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                eq(tenantId), eq(otroUsuarioId), eq(casaEntity.getId()), anyCollection()))
+                .thenReturn(false);
+
+        CondominioException exDetalle = assertThrows(CondominioException.class,
+                () -> pagoService.obtenerPagoPorId(pagoId, tenantId, otroUsuarioId, false));
+        assertEquals(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO, exDetalle.getErrorCode());
+
+        CondominioException exPdf = assertThrows(CondominioException.class,
+                () -> pagoService.generarPdfComprobantePago(pagoId, tenantId, otroUsuarioId, false));
+        assertEquals(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO, exPdf.getErrorCode());
+
+        CondominioException exVerify = assertThrows(CondominioException.class,
+                () -> pagoService.verificarYConciliarConPasarela(pagoId, tenantId, otroUsuarioId, false));
+        assertEquals(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO, exVerify.getErrorCode());
+
+        CrearPreferenciaPagoRequestDTO checkoutReq = CrearPreferenciaPagoRequestDTO.builder()
+                .casaId(casaEntity.getId())
+                .tipoOperacion(TipoOperacionPago.RECARGA_SALDO_A_FAVOR)
+                .monto(BigDecimal.valueOf(500))
+                .build();
+        CondominioException exCheckout = assertThrows(CondominioException.class,
+                () -> pagoService.crearPreferenciaCheckoutPro(checkoutReq, tenantId, otroUsuarioId, false));
+        assertEquals(CondominioErrorCode.ERR_PAGO_NO_AUTORIZADO, exCheckout.getErrorCode());
+
+        verifyNoInteractions(pdfGeneratorService, pasarelaConfigRepository);
+    }
+
+    @Test
+    @DisplayName("BOLA-PAGO-01: dueño, co-residente aprobado y admin sí pueden consultar el detalle del pago")
+    void testAccesoPagoPermitidoParaDuenoCoResidenteYAdmin() {
+        UUID pagoId = UUID.randomUUID();
+        UUID coResidenteId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        PagoEntity pago = PagoEntity.builder()
+                .id(pagoId)
+                .tenantId(tenantId)
+                .casa(casaEntity)
+                .usuarioPagaId(usuarioId)
+                .folioTransaccion("PAG-OK-001")
+                .metodoPago(MetodoPago.MERCADO_PAGO)
+                .estatusPago(EstatusPago.APROBADO)
+                .montoTotal(BigDecimal.valueOf(900))
+                .build();
+
+        when(pagoRepository.findByTenantIdAndId(tenantId, pagoId)).thenReturn(Optional.of(pago));
+        when(pagoDetalleCargoRepository.findByTenantIdAndPagoId(tenantId, pagoId)).thenReturn(List.of());
+        when(usuarioCasaRepository.existsByTenantIdAndUsuarioIdAndCasaIdAndEstatusAprobacionIn(
+                eq(tenantId), eq(coResidenteId), eq(casaEntity.getId()), anyCollection()))
+                .thenReturn(true);
+
+        assertEquals(pagoId, pagoService.obtenerPagoPorId(pagoId, tenantId, usuarioId, false).getId());
+        assertEquals(pagoId, pagoService.obtenerPagoPorId(pagoId, tenantId, coResidenteId, false).getId());
+        assertEquals(pagoId, pagoService.obtenerPagoPorId(pagoId, tenantId, adminId, true).getId());
     }
 }

@@ -38,8 +38,8 @@ public final class MercadoPagoSecurityValidator {
      */
     public static boolean validarFirma(String xSignature, String xRequestId, String dataId, String webhookSecret) {
         if (webhookSecret == null || webhookSecret.isBlank()) {
-            log.warn("No se configuró webhookSecret en la pasarela. Omitiendo validación HMAC en modo permisivo.");
-            return true;
+            log.error("ALERTA DE SEGURIDAD: webhookSecret no configurado en la pasarela. Rechazando webhook (fail-closed).");
+            return false;
         }
 
         if (xSignature == null || xSignature.isBlank() || xRequestId == null || xRequestId.isBlank() || dataId == null || dataId.isBlank()) {

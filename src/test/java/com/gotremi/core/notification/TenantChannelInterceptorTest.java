@@ -2,6 +2,7 @@ package com.gotremi.core.notification;
 
 import com.gotremi.core.notification.exception.NotificationException;
 import com.gotremi.core.security.JwtAuthoritiesConverter;
+import com.gotremi.core.security.JwtBlacklistService;
 import com.gotremi.core.websocket.StompPrincipal;
 import com.gotremi.core.websocket.TenantChannelInterceptor;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +41,9 @@ class TenantChannelInterceptorTest {
 
     @Mock
     private JwtAuthoritiesConverter jwtAuthoritiesConverter;
+
+    @Mock
+    private JwtBlacklistService jwtBlacklistService;
 
     @InjectMocks
     private TenantChannelInterceptor interceptor;
@@ -275,5 +279,24 @@ class TenantChannelInterceptorTest {
 
         assertThat(interceptor.preSend(
                 MessageBuilder.createMessage(new byte[0], seventh.getMessageHeaders()), channel)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Debe rechazar SUBSCRIBE si el jti fue revocado en blacklist Redis tras CONNECT")
+    void testSubscribeWithRevokedJwtIsRejected() {
+        StompPrincipal principal = new StompPrincipal(
+                "user-1", "app_panaderia_123", "user1", Set.of(),
+                Instant.now().plusSeconds(300), "jti-revocado", null);
+
+        when(jwtBlacklistService.isRevokedByJtiOrHash("jti-revocado", null)).thenReturn(true);
+
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setDestination("/user/queue/notifications");
+        accessor.setUser(principal);
+        Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        assertThatThrownBy(() -> interceptor.preSend(message, channel))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("revocada");
     }
 }

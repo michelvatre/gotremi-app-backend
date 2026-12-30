@@ -13,7 +13,7 @@ public class M2mOAuth2Properties {
     private String tokenUri = "http://localhost:8080/oauth2/token";
     private String clientId = "";
     private String clientSecret = "";
-    private String scope = "internal_roles:sync";
+    private String scope = "internal_roles:sync internal_users:lookup";
     private String propietarioRoleIdentifier = "PROPIETARIO";
     private int maxRetries = 2;
     private long retryBackoffMs = 300L;

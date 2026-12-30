@@ -59,4 +59,26 @@ class MercadoPagoSecurityValidatorTest {
         boolean valida = MercadoPagoSecurityValidator.validarFirma(xSignature, requestId, dataId, webhookSecret);
         assertFalse(valida, "Un webhook con más de 5 minutos debe ser rechazado por prevención de repetición");
     }
+
+    @Test
+    @DisplayName("Fail-closed: debe rechazar cuando webhookSecret es nulo o vacío")
+    void testRechazarCuandoWebhookSecretAusente() {
+        long now = Instant.now().getEpochSecond();
+        String xSignature = "ts=" + now + ",v1=00112233445566778899aabbccddeeff";
+
+        assertFalse(MercadoPagoSecurityValidator.validarFirma(xSignature, requestId, dataId, null));
+        assertFalse(MercadoPagoSecurityValidator.validarFirma(xSignature, requestId, dataId, "   "));
+    }
+
+    @Test
+    @DisplayName("Fail-closed: debe rechazar cuando faltan cabeceras x-signature o x-request-id")
+    void testRechazarCuandoFaltanCabeceras() {
+        long now = Instant.now().getEpochSecond();
+        String xSignature = "ts=" + now + ",v1=00112233445566778899aabbccddeeff";
+
+        assertFalse(MercadoPagoSecurityValidator.validarFirma(null, requestId, dataId, webhookSecret));
+        assertFalse(MercadoPagoSecurityValidator.validarFirma("", requestId, dataId, webhookSecret));
+        assertFalse(MercadoPagoSecurityValidator.validarFirma(xSignature, null, dataId, webhookSecret));
+        assertFalse(MercadoPagoSecurityValidator.validarFirma(xSignature, "  ", dataId, webhookSecret));
+    }
 }

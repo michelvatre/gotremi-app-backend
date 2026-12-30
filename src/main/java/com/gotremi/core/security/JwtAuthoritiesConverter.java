@@ -1,5 +1,8 @@
 package com.gotremi.core.security;
 
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -15,10 +18,27 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Component
 public class JwtAuthoritiesConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
+    private static final String ROLE_SUPER_ADMIN = "ROLE_SUPER_ADMIN";
+
     private final JwtGrantedAuthoritiesConverter defaultGrantedAuthoritiesConverter = new JwtGrantedAuthoritiesConverter();
+    private final String adminAlias;
+    private final String adminClientId;
+
+    public JwtAuthoritiesConverter() {
+        this("admon", "");
+    }
+
+    @Autowired
+    public JwtAuthoritiesConverter(
+            @Value("${app.security.admin-alias:admon}") String adminAlias,
+            @Value("${app.security.admin-client-id:}") String adminClientId) {
+        this.adminAlias = adminAlias != null ? adminAlias.trim() : "admon";
+        this.adminClientId = adminClientId != null ? adminClientId.trim() : "";
+    }
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
@@ -30,13 +50,23 @@ public class JwtAuthoritiesConverter implements Converter<Jwt, AbstractAuthentic
             authorities.addAll(defaultAuthorities);
         }
 
-        // 2. Extraer roles corporativos (claim "roles")
+        // 2. Extraer roles corporativos (claim "roles"), restringiendo ROLE_SUPER_ADMIN al cliente administrativo
         List<String> roles = jwt.getClaimAsStringList("roles");
         if (roles != null) {
-            authorities.addAll(roles.stream()
-                    .map(role -> role.startsWith("ROLE_") ? role : "ROLE_" + role)
-                    .map(SimpleGrantedAuthority::new)
-                    .collect(Collectors.toSet()));
+            String clientId = jwt.getClaimAsString("client_id");
+            boolean isAdminClient = esClienteAdministrativo(jwt);
+            for (String role : roles) {
+                if (role == null || role.isBlank()) {
+                    continue;
+                }
+                String normalizedRole = role.startsWith("ROLE_") ? role : "ROLE_" + role;
+                if (ROLE_SUPER_ADMIN.equals(normalizedRole) && !isAdminClient) {
+                    log.warn("Seguridad JWT: Se omitió ROLE_SUPER_ADMIN para client_id={} (no es cliente administrativo).",
+                            clientId);
+                    continue;
+                }
+                authorities.add(new SimpleGrantedAuthority(normalizedRole));
+            }
         }
 
         // 3. Extraer permisos granulares (claim "permissions")
@@ -48,5 +78,21 @@ public class JwtAuthoritiesConverter implements Converter<Jwt, AbstractAuthentic
         }
 
         return new JwtAuthenticationToken(jwt, authorities, jwt.getClaimAsString("sub"));
+    }
+
+    private boolean esClienteAdministrativo(Jwt jwt) {
+        String clientId = jwt.getClaimAsString("client_id");
+        if (clientId == null || clientId.isBlank()) {
+            return false;
+        }
+        String cleanClientId = clientId.trim();
+        if (!adminClientId.isEmpty()) {
+            return adminClientId.equals(cleanClientId);
+        }
+        String appAlias = jwt.getClaimAsString("app_alias");
+        if (appAlias != null && !appAlias.isBlank() && adminAlias.equalsIgnoreCase(appAlias.trim())) {
+            return true;
+        }
+        return !adminAlias.isEmpty() && adminAlias.equalsIgnoreCase(cleanClientId);
     }
 }

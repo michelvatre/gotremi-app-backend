@@ -2,6 +2,7 @@ package com.gotremi.modules.condominio.controller;
 
 import com.gotremi.core.response.ApiResponse;
 import com.gotremi.core.response.ErrorNotificationResponse;
+import com.gotremi.core.security.AdminAuthorityEvaluator;
 import com.gotremi.modules.condominio.dto.*;
 import com.gotremi.modules.condominio.enums.EstatusPago;
 import com.gotremi.modules.condominio.enums.MetodoPago;
@@ -60,9 +61,10 @@ public class PagoController {
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
                 UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+                boolean esAdmin = esAdministradorPagos(authentication);
 
                 PreferenciaPagoResponseDTO response = pagoService.crearPreferenciaCheckoutPro(requestDTO, tenantId,
-                                usuarioId);
+                                usuarioId, esAdmin);
 
                 return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.created(
                                 response,
@@ -175,7 +177,9 @@ public class PagoController {
                         Authentication authentication,
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-                PagoResponseDTO response = pagoService.obtenerPagoPorId(pagoId, tenantId);
+                UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+                boolean esAdmin = esAdministradorPagos(authentication);
+                PagoResponseDTO response = pagoService.obtenerPagoPorId(pagoId, tenantId, usuarioId, esAdmin);
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 response,
@@ -199,8 +203,9 @@ public class PagoController {
 
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
                 UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+                boolean esAdmin = esAdministradorPagos(authentication);
 
-                PagoResponseDTO response = pagoService.verificarYConciliarConPasarela(pagoId, tenantId, usuarioId);
+                PagoResponseDTO response = pagoService.verificarYConciliarConPasarela(pagoId, tenantId, usuarioId, esAdmin);
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 response,
@@ -218,7 +223,9 @@ public class PagoController {
                         Authentication authentication,
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
-                byte[] pdfBytes = pagoService.generarPdfComprobantePago(pagoId, tenantId);
+                UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
+                boolean esAdmin = esAdministradorPagos(authentication);
+                byte[] pdfBytes = pagoService.generarPdfComprobantePago(pagoId, tenantId, usuarioId, esAdmin);
 
                 String disposition = download ? "attachment" : "inline";
                 String filename = "Comprobante_Pago_" + pagoId + ".pdf";
@@ -294,5 +301,14 @@ public class PagoController {
                                 response,
                                 CondominioErrorCode.SUCCESS_PAGO.getCodError(),
                                 "Listado de transacciones de pago recuperado exitosamente."));
+        }
+
+        private boolean esAdministradorPagos(Authentication authentication) {
+                if (AdminAuthorityEvaluator.isAdmin(authentication)) {
+                        return true;
+                }
+                return authentication != null && authentication.getAuthorities().stream()
+                                .anyMatch(a -> "admin_pago_conciliar:update".equals(a.getAuthority())
+                                                || "admin_transaccion_pago:read".equals(a.getAuthority()));
         }
 }

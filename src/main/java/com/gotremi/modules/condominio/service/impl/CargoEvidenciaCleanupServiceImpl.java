@@ -131,7 +131,7 @@ public class CargoEvidenciaCleanupServiceImpl implements CargoEvidenciaCleanupSe
             if (!referenciadoEnCargos && !referenciadoEnMultas && !referenciadoEnAgua
                     && !referenciadoEnPagos && !referenciadoEnCaja) {
                 try {
-                    fileStorageService.deleteFile(archivo.getId(), true, archivo.getTenantId(), "SYSTEM_CLEANUP", "127.0.0.1");
+                    fileStorageService.deleteFile(archivo.getId(), true, archivo.getTenantId(), "SYSTEM_CLEANUP", "127.0.0.1", true);
                     totalFantasmasPurgados++;
                     log.info("Archivo fantasma purgado del bucket R2 y BD: id={}, storageKey={}, creadoHace={}h",
                             archivo.getId(), archivo.getStorageKey(), java.time.Duration.between(archivo.getCreatedAt(), OffsetDateTime.now()).toHours());

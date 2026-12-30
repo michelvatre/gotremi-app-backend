@@ -47,6 +47,7 @@ bin/
 # --- Variables de entorno, perfiles locales y llaves/certificados ---
 .env
 .env.*
+!.env.example
 application-local.yml
 application-local.properties
 application-dev.yml

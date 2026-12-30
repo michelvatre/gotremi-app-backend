@@ -13,7 +13,11 @@ import java.util.UUID;
 
 public interface PagoService {
 
-    PreferenciaPagoResponseDTO crearPreferenciaCheckoutPro(CrearPreferenciaPagoRequestDTO request, String tenantId, UUID usuarioId);
+    default PreferenciaPagoResponseDTO crearPreferenciaCheckoutPro(CrearPreferenciaPagoRequestDTO request, String tenantId, UUID usuarioId) {
+        return crearPreferenciaCheckoutPro(request, tenantId, usuarioId, false);
+    }
+
+    PreferenciaPagoResponseDTO crearPreferenciaCheckoutPro(CrearPreferenciaPagoRequestDTO request, String tenantId, UUID usuarioId, boolean esAdmin);
 
     PagoResponseDTO registrarPagoOffline(PagoOfflineRequestDTO request, String tenantId, UUID usuarioId, boolean esAdmin);
 
@@ -27,11 +31,19 @@ public interface PagoService {
 
     void procesarWebhookMercadoPago(String tenantId, String xSignature, String xRequestId, Map<String, String> queryParams, MercadoPagoWebhookDTO payload);
 
-    PagoResponseDTO verificarYConciliarConPasarela(UUID pagoId, String tenantId, UUID usuarioId);
+    default PagoResponseDTO verificarYConciliarConPasarela(UUID pagoId, String tenantId, UUID usuarioId) {
+        return verificarYConciliarConPasarela(pagoId, tenantId, usuarioId, false);
+    }
+
+    PagoResponseDTO verificarYConciliarConPasarela(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin);
 
     int reconciliarPagosPendientesPasarela();
 
-    PagoResponseDTO obtenerPagoPorId(UUID pagoId, String tenantId);
+    default PagoResponseDTO obtenerPagoPorId(UUID pagoId, String tenantId) {
+        return obtenerPagoPorId(pagoId, tenantId, null, false);
+    }
+
+    PagoResponseDTO obtenerPagoPorId(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin);
 
     Page<PagoResponseDTO> listarPagos(UUID casaId, EstatusPago estatus, LocalDate fechaInicio, LocalDate fechaFin, String search, String tenantId, Pageable pageable);
 
@@ -68,5 +80,9 @@ public interface PagoService {
         return listarMisPagos(usuarioId, casaId, estatus, null, null, null, tenantId, pageable);
     }
 
-    byte[] generarPdfComprobantePago(UUID pagoId, String tenantId);
+    default byte[] generarPdfComprobantePago(UUID pagoId, String tenantId) {
+        return generarPdfComprobantePago(pagoId, tenantId, null, false);
+    }
+
+    byte[] generarPdfComprobantePago(UUID pagoId, String tenantId, UUID usuarioId, boolean esAdmin);
 }

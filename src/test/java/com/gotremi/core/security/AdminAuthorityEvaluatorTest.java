@@ -82,7 +82,7 @@ class AdminAuthorityEvaluatorTest {
     @Test
     @DisplayName("WebSocket: PROPIETARIO debe ser bloqueado al intentar suscribirse a /topic/tenants.{tenant}.admin")
     void websocketBloqueaPropietarioEnCanalAdminYPermiteAdmin() {
-        TenantChannelInterceptor interceptor = new TenantChannelInterceptor(jwtDecoder, jwtAuthoritiesConverter);
+        TenantChannelInterceptor interceptor = new TenantChannelInterceptor(jwtDecoder, jwtAuthoritiesConverter, null);
 
         StompPrincipal propietarioPrincipal = new StompPrincipal(
                 "bd621514-02e0-4290-8bb5-177884ce828c",
