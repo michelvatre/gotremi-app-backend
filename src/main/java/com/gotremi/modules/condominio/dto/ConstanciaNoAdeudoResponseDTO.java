@@ -34,8 +34,10 @@ public class ConstanciaNoAdeudoResponseDTO {
     private OffsetDateTime fechaAprobacion;
     private String motivoRechazoCancelacion;
     private Boolean vigente;
+    private Boolean expiradaPorFecha;
     private BigDecimal adeudoActualCasa;
     private Boolean puedeDescargar;
+    private String codigoEstadoDescarga;
     private String motivoBloqueoDescarga;
     private Boolean puedeCancelar;
     private OffsetDateTime createdAt;

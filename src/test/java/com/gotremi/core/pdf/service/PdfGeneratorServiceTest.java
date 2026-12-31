@@ -136,4 +136,51 @@ class PdfGeneratorServiceTest {
         String header = new String(pdfBytes, 0, Math.min(5, pdfBytes.length), StandardCharsets.US_ASCII);
         assertTrue(header.startsWith("%PDF-"));
     }
+
+    @Test
+    @DisplayName("Debe generar PDF de comprobante de pago con desglose de comisión pasarela")
+    void shouldGeneratePaymentReceiptPdfWithGatewayCommission() {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("condominioNombre", "Condominio Residencial");
+        variables.put("folioTransaccion", "PAG-20261230-COM01");
+        variables.put("casaNumero", "Casa 1");
+        variables.put("calle", "AV MALLORCA 251");
+        variables.put("tipoOperacion", "PAGO CARGOS");
+        variables.put("metodoPago", "MERCADO PAGO");
+        variables.put("fechaOperacion", "30/12/2026 22:00");
+        variables.put("fechaConciliacion", "30/12/2026 22:08");
+        variables.put("estatusPago", "APROBADO");
+        variables.put("montoSubtotal", java.math.BigDecimal.valueOf(300.00));
+        variables.put("montoComision", java.math.BigDecimal.valueOf(16.79));
+        variables.put("tieneComision", true);
+        variables.put("montoTotal", java.math.BigDecimal.valueOf(316.79));
+        variables.put("detalles", java.util.List.of(
+                com.gotremi.modules.condominio.dto.PagoDetalleCargoResponseDTO.builder()
+                        .concepto("Sanción / Multa [MULTA_PORTON]: Porton abierto a las 23 hrs")
+                        .tipoCargo("MULTA")
+                        .montoAplicado(java.math.BigDecimal.valueOf(100.00))
+                        .build(),
+                com.gotremi.modules.condominio.dto.PagoDetalleCargoResponseDTO.builder()
+                        .concepto("Mantenimiento Mensual - 12/2026")
+                        .tipoCargo("MTTO")
+                        .montoAplicado(java.math.BigDecimal.valueOf(200.00))
+                        .build()
+        ));
+        variables.put("saldoAFavorActual", java.math.BigDecimal.ZERO);
+        variables.put("totalAdeudoActual", java.math.BigDecimal.ZERO);
+        variables.put("selloDigital", "DIGITAL-SEAL-SHA256: TEST");
+
+        byte[] pdfBytes = pdfGeneratorService.generatePdfFromTemplate("pdf/comprobante_pago", variables);
+
+        assertNotNull(pdfBytes);
+        assertTrue(pdfBytes.length > 100);
+        String header = new String(pdfBytes, 0, Math.min(5, pdfBytes.length), StandardCharsets.US_ASCII);
+        assertTrue(header.startsWith("%PDF-"));
+    }
+
+    @Test
+    @DisplayName("Debe ejecutar warm-up del motor PDF sin lanzar excepciones")
+    void shouldExecuteWarmupWithoutExceptions() {
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> pdfGeneratorService.ejecutarWarmup());
+    }
 }

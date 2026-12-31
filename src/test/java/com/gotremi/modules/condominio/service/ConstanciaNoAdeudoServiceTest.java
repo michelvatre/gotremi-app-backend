@@ -384,4 +384,98 @@ class ConstanciaNoAdeudoServiceTest {
                 assertTrue(svg.contains("</svg>"));
                 assertTrue(svg.contains("<path d=\"M"));
         }
+
+        @Test
+        @DisplayName("Estados de descarga: distingue DISPONIBLE, BLOQUEADA_ADEUDO y EXPIRADA sin confundir vigencia por fecha")
+        void estadoDescarga_DistingueDisponibleBloqueadaYExpirada() {
+                LocalDate hoy = LocalDate.now();
+                ConstanciaNoAdeudoEntity emitida = ConstanciaNoAdeudoEntity.builder()
+                                .id(UUID.randomUUID())
+                                .tenantId(tenantId)
+                                .casa(casaEntity)
+                                .usuarioSolicitanteId(residenteId)
+                                .folio("CNA-2026-0002-TEST")
+                                .estatus(EstatusConstanciaNoAdeudo.EMITIDA)
+                                .fechaEmision(hoy)
+                                .fechaCorte(hoy.plusDays(1))
+                                .build();
+
+                when(constanciaRepository.findByTenantIdAndId(tenantId, emitida.getId()))
+                                .thenReturn(Optional.of(emitida));
+
+                // 1. Vigente sin adeudo -> DISPONIBLE
+                when(cargoCasaRepository.sumMontoPendientePorCasa(eq(tenantId), eq(casaId), any()))
+                                .thenReturn(BigDecimal.ZERO);
+                ConstanciaNoAdeudoResponseDTO disponible = service.obtenerConstanciaPorId(
+                                emitida.getId(), tenantId, adminId, true, true);
+                assertTrue(disponible.getVigente());
+                assertFalse(disponible.getExpiradaPorFecha());
+                assertTrue(disponible.getPuedeDescargar());
+                assertEquals("DISPONIBLE", disponible.getCodigoEstadoDescarga());
+                assertNull(disponible.getMotivoBloqueoDescarga());
+
+                // 2. Vigente por fecha pero con adeudo $50.00 -> BLOQUEADA_ADEUDO (no expiradaPorFecha)
+                when(cargoCasaRepository.sumMontoPendientePorCasa(eq(tenantId), eq(casaId), any()))
+                                .thenReturn(new BigDecimal("50.00"));
+                ConstanciaNoAdeudoResponseDTO bloqueada = service.obtenerConstanciaPorId(
+                                emitida.getId(), tenantId, adminId, true, true);
+                assertFalse(bloqueada.getVigente());
+                assertFalse(bloqueada.getExpiradaPorFecha());
+                assertFalse(bloqueada.getPuedeDescargar());
+                assertEquals("BLOQUEADA_ADEUDO", bloqueada.getCodigoEstadoDescarga());
+                assertNotNull(bloqueada.getMotivoBloqueoDescarga());
+                assertTrue(bloqueada.getMotivoBloqueoDescarga().contains("50.00"));
+
+                // 3. Fecha de corte vencida sin adeudo -> EXPIRADA
+                emitida.setFechaCorte(hoy.minusDays(1));
+                when(cargoCasaRepository.sumMontoPendientePorCasa(eq(tenantId), eq(casaId), any()))
+                                .thenReturn(BigDecimal.ZERO);
+                ConstanciaNoAdeudoResponseDTO expirada = service.obtenerConstanciaPorId(
+                                emitida.getId(), tenantId, adminId, true, true);
+                assertFalse(expirada.getVigente());
+                assertTrue(expirada.getExpiradaPorFecha());
+                assertFalse(expirada.getPuedeDescargar());
+                assertEquals("EXPIRADA", expirada.getCodigoEstadoDescarga());
+        }
+
+        @Test
+        @DisplayName("Permisos puedeCancelar: /mis-constancias siempre usa reglas de residente y bandeja global exige admin_constancias:delete")
+        void puedeCancelar_RespetaContextoResidenteYPermisoDeleteEnGlobal() {
+                LocalDate hoy = LocalDate.now();
+                ConstanciaNoAdeudoEntity emitida = ConstanciaNoAdeudoEntity.builder()
+                                .id(UUID.randomUUID())
+                                .tenantId(tenantId)
+                                .casa(casaEntity)
+                                .usuarioSolicitanteId(adminId)
+                                .folio("CNA-2026-0003-PERM")
+                                .estatus(EstatusConstanciaNoAdeudo.EMITIDA)
+                                .fechaEmision(hoy)
+                                .fechaCorte(hoy.plusDays(1))
+                                .build();
+
+                PageRequest pageable = PageRequest.of(0, 10);
+                when(constanciaRepository.findAll(
+                                ArgumentMatchers.<Specification<ConstanciaNoAdeudoEntity>>any(), eq(pageable)))
+                                .thenReturn(new PageImpl<>(List.of(emitida)));
+                when(usuarioCasaRepository.findCasaIdsAprobadasByTenantIdAndUsuarioId(eq(tenantId), eq(adminId), any()))
+                                .thenReturn(List.of(casaId));
+                when(cargoCasaRepository.calcularTotalAdeudoPorCasas(eq(tenantId), any(), any()))
+                                .thenReturn(List.of());
+
+                // Incluso con esAdmin=true en /mis-constancias, una EMITIDA NO se puede cancelar como residente
+                Page<ConstanciaNoAdeudoResponseDTO> misPage = service.listarMisConstancias(
+                                null, null, null, null, null, false, tenantId, adminId, true, pageable);
+                assertEquals(1, misPage.getTotalElements());
+                assertFalse(misPage.getContent().get(0).getPuedeCancelar());
+
+                // Bandeja global con permiso admin_constancias:delete -> true
+                Page<ConstanciaNoAdeudoResponseDTO> globalConDelete = service.listarConstanciasGlobal(
+                                null, null, null, null, null, tenantId, true, pageable);
+                assertTrue(globalConDelete.getContent().get(0).getPuedeCancelar());
+
+                // Bandeja global sin permiso admin_constancias:delete (solo lectura/update) -> false
+                Page<ConstanciaNoAdeudoResponseDTO> globalSinDelete = service.listarConstanciasGlobal(
+                                null, null, null, null, null, tenantId, false, pageable);
+                assertFalse(globalSinDelete.getContent().get(0).getPuedeCancelar());
+        }
 }

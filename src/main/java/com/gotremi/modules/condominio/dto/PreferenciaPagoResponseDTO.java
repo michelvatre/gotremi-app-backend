@@ -24,11 +24,8 @@ public class PreferenciaPagoResponseDTO {
     @Schema(description = "ID de la preferencia creada en Mercado Pago", example = "123456789-abcdef01-2345-6789-abcd-ef0123456789")
     private String preferenceId;
 
-    @Schema(description = "URL oficial de redirección para completar el pago en Checkout Pro", example = "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=...")
+    @Schema(description = "URL oficial única de redirección para completar el pago en Checkout Pro (válida para Sandbox con credenciales TEST-... y Producción)", example = "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=...")
     private String initPointUrl;
-
-    @Schema(description = "URL para pruebas en ambiente Sandbox de Mercado Pago", example = "https://sandbox.mercadopago.com.mx/checkout/v1/redirect?pref_id=...")
-    private String sandboxInitPointUrl;
 
     @Schema(description = "Clave pública activa de la pasarela para inicializar SDK en frontend", example = "TEST-6f8190c1-xxxx")
     private String publicKey;

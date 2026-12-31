@@ -975,4 +975,72 @@ class PagoServiceTest {
         assertEquals(pagoId, pagoService.obtenerPagoPorId(pagoId, tenantId, coResidenteId, false).getId());
         assertEquals(pagoId, pagoService.obtenerPagoPorId(pagoId, tenantId, adminId, true).getId());
     }
+
+    @Test
+    @DisplayName("PDF comprobante: incluye desglose histórico de comisión pasarela y convierte fechas UTC a America/Mexico_City")
+    @SuppressWarnings("unchecked")
+    void testGenerarPdfComprobantePago_ConYSinComisionYZonaHoraria() {
+        UUID pagoConComisionId = UUID.randomUUID();
+        PagoEntity pagoConComision = PagoEntity.builder()
+                .id(pagoConComisionId)
+                .tenantId(tenantId)
+                .casa(casaEntity)
+                .usuarioPagaId(usuarioId)
+                .folioTransaccion("PAG-20261230-COM01")
+                .metodoPago(MetodoPago.MERCADO_PAGO)
+                .tipoOperacion(TipoOperacionPago.PAGO_CARGOS)
+                .estatusPago(EstatusPago.APROBADO)
+                .fechaOperacion(OffsetDateTime.parse("2026-12-31T04:00:00Z"))
+                .fechaConciliacion(OffsetDateTime.parse("2026-12-31T04:08:00Z"))
+                .montoSubtotal(new BigDecimal("300.00"))
+                .montoComision(new BigDecimal("16.79"))
+                .montoTotal(new BigDecimal("316.79"))
+                .build();
+
+        UUID pagoSinComisionId = UUID.randomUUID();
+        PagoEntity pagoSinComision = PagoEntity.builder()
+                .id(pagoSinComisionId)
+                .tenantId(tenantId)
+                .casa(casaEntity)
+                .usuarioPagaId(usuarioId)
+                .folioTransaccion("PAG-20261230-NOCOM")
+                .metodoPago(MetodoPago.MERCADO_PAGO)
+                .tipoOperacion(TipoOperacionPago.PAGO_CARGOS)
+                .estatusPago(EstatusPago.APROBADO)
+                .fechaOperacion(OffsetDateTime.parse("2026-12-31T04:00:00Z"))
+                .montoSubtotal(new BigDecimal("300.00"))
+                .montoComision(BigDecimal.ZERO)
+                .montoTotal(new BigDecimal("300.00"))
+                .build();
+
+        when(pagoRepository.findByTenantIdAndId(tenantId, pagoConComisionId)).thenReturn(Optional.of(pagoConComision));
+        when(pagoRepository.findByTenantIdAndId(tenantId, pagoSinComisionId)).thenReturn(Optional.of(pagoSinComision));
+        when(pagoDetalleCargoRepository.findByTenantIdAndPagoId(eq(tenantId), any())).thenReturn(List.of());
+        when(cargoCasaRepository.sumMontoPendientePorCasa(eq(tenantId), eq(casaEntity.getId()), anyCollection()))
+                .thenReturn(BigDecimal.ZERO);
+        when(pdfGeneratorService.generatePdfFromTemplate(eq("pdf/comprobante_pago"), anyMap()))
+                .thenReturn("%PDF-1.4".getBytes());
+
+        byte[] pdfCon = pagoService.generarPdfComprobantePago(pagoConComisionId, tenantId, usuarioId, true);
+        byte[] pdfSin = pagoService.generarPdfComprobantePago(pagoSinComisionId, tenantId, usuarioId, true);
+
+        assertNotNull(pdfCon);
+        assertNotNull(pdfSin);
+
+        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> varsCaptor =
+                org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(pdfGeneratorService, times(2)).generatePdfFromTemplate(eq("pdf/comprobante_pago"), varsCaptor.capture());
+
+        java.util.Map<String, Object> varsCon = varsCaptor.getAllValues().get(0);
+        assertEquals(new BigDecimal("300.00"), varsCon.get("montoSubtotal"));
+        assertEquals(new BigDecimal("16.79"), varsCon.get("montoComision"));
+        assertEquals(Boolean.TRUE, varsCon.get("tieneComision"));
+        assertEquals(new BigDecimal("316.79"), varsCon.get("montoTotal"));
+        assertEquals("30/12/2026 22:08", varsCon.get("fechaConciliacion"));
+        assertEquals("30/12/2026 22:00", varsCon.get("fechaOperacion"));
+
+        java.util.Map<String, Object> varsSin = varsCaptor.getAllValues().get(1);
+        assertEquals(Boolean.FALSE, varsSin.get("tieneComision"));
+        assertEquals(BigDecimal.ZERO, varsSin.get("montoComision"));
+    }
 }

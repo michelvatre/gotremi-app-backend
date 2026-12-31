@@ -493,12 +493,14 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
             UUID id,
             String tenantId,
             UUID usuarioId,
-            boolean esAdmin) {
-        log.debug("Paso 1/2 - Consultando constancia por ID. id={}, tenantId={}, esAdmin={}", id, tenantId, esAdmin);
+            boolean esAdminLectura,
+            boolean esAdminCancelacion) {
+        log.debug("Paso 1/2 - Consultando constancia por ID. id={}, tenantId={}, esAdminLectura={}, esAdminCancelacion={}",
+                id, tenantId, esAdminLectura, esAdminCancelacion);
         ConstanciaNoAdeudoEntity entity = constanciaRepository.findByTenantIdAndId(tenantId, id)
                 .orElseThrow(() -> new CondominioException(CondominioErrorCode.ERR_CNA_NOT_FOUND));
 
-        if (!esAdmin && !Objects.equals(entity.getUsuarioSolicitanteId(), usuarioId)) {
+        if (!esAdminLectura && !Objects.equals(entity.getUsuarioSolicitanteId(), usuarioId)) {
             UUID casaId = entity.getCasa() != null ? entity.getCasa().getId() : null;
             validarPertenenciaCasaSiNoAdmin(tenantId, usuarioId, casaId, false, "consultar constancia " + id);
         }
@@ -506,7 +508,7 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
         LocalDate hoy = LocalDate.now(ZONA_HORARIA_CONDOMINIO);
         BigDecimal adeudo = obtenerAdeudoActivoCasa(tenantId, entity.getCasa());
         log.debug("Paso 2/2 - Constancia consultada exitosamente. id={}", id);
-        return toResponseDTO(entity, adeudo, usuarioId, esAdmin, hoy);
+        return toResponseDTO(entity, adeudo, usuarioId, esAdminCancelacion, hoy);
     }
 
     @Override
@@ -518,8 +520,10 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
             LocalDate fechaDesde,
             LocalDate fechaHasta,
             String tenantId,
+            boolean esAdminCancelacion,
             Pageable pageable) {
-        log.debug("Consultando bandeja administrativa de constancias. tenantId={}, estatus={}", tenantId, estatus);
+        log.debug("Consultando bandeja administrativa de constancias. tenantId={}, estatus={}, esAdminCancelacion={}",
+                tenantId, estatus, esAdminCancelacion);
         validarRangoFechas(fechaDesde, fechaHasta);
         Specification<ConstanciaNoAdeudoEntity> spec = construirSpec(
                 tenantId, casaId, null, null, estatus, fechaDesde, fechaHasta, search);
@@ -527,7 +531,7 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
         Page<ConstanciaNoAdeudoEntity> page = constanciaRepository.findAll(spec, pageable);
         Map<UUID, BigDecimal> adeudos = cargarAdeudosPorCasas(tenantId, page.getContent());
         LocalDate hoy = LocalDate.now(ZONA_HORARIA_CONDOMINIO);
-        return page.map(e -> toResponseDTO(e, resolverAdeudoDesdeMapa(e, adeudos), null, true, hoy));
+        return page.map(e -> toResponseDTO(e, resolverAdeudoDesdeMapa(e, adeudos), null, esAdminCancelacion, hoy));
     }
 
     @Override
@@ -568,7 +572,8 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
         Page<ConstanciaNoAdeudoEntity> page = constanciaRepository.findAll(spec, pageable);
         Map<UUID, BigDecimal> adeudos = cargarAdeudosPorCasas(tenantId, page.getContent());
         LocalDate hoy = LocalDate.now(ZONA_HORARIA_CONDOMINIO);
-        return page.map(e -> toResponseDTO(e, resolverAdeudoDesdeMapa(e, adeudos), usuarioId, esAdmin, hoy));
+        // En /mis-constancias siempre aplican reglas de residente para puedeCancelar
+        return page.map(e -> toResponseDTO(e, resolverAdeudoDesdeMapa(e, adeudos), usuarioId, false, hoy));
     }
 
     @Override
@@ -1366,39 +1371,50 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
             ConstanciaNoAdeudoEntity entity,
             BigDecimal adeudoActual,
             UUID usuarioActualId,
-            boolean esAdmin,
+            boolean puedeCancelarComoAdmin,
             LocalDate hoy) {
         BigDecimal adeudo = adeudoActual != null ? adeudoActual : BigDecimal.ZERO;
+        boolean expiradaPorFecha = entity.getEstatus() == EstatusConstanciaNoAdeudo.EMITIDA
+                && entity.getFechaCorte() != null
+                && hoy.isAfter(entity.getFechaCorte());
         boolean vigenteFecha = entity.getEstatus() == EstatusConstanciaNoAdeudo.EMITIDA
-                && (entity.getFechaCorte() == null || !hoy.isAfter(entity.getFechaCorte()));
+                && !expiradaPorFecha;
         boolean sinAdeudo = adeudo.compareTo(BigDecimal.ZERO) == 0;
 
         boolean puedeDescargar = false;
+        String codigoEstadoDescarga;
         String motivoBloqueoDescarga = null;
 
         if (entity.getEstatus() == EstatusConstanciaNoAdeudo.PENDIENTE_APROBACION) {
+            codigoEstadoDescarga = "PENDIENTE_APROBACION";
             motivoBloqueoDescarga = "Pendiente de autorización administrativa.";
         } else if (entity.getEstatus() == EstatusConstanciaNoAdeudo.APROBADA_PENDIENTE_PAGO) {
+            codigoEstadoDescarga = "PENDIENTE_PAGO";
             motivoBloqueoDescarga = "Pendiente de liquidar el pago por expedición.";
         } else if (entity.getEstatus() == EstatusConstanciaNoAdeudo.RECHAZADA) {
+            codigoEstadoDescarga = "RECHAZADA";
             motivoBloqueoDescarga = "Solicitud rechazada.";
         } else if (entity.getEstatus() == EstatusConstanciaNoAdeudo.CANCELADA) {
+            codigoEstadoDescarga = "CANCELADA";
             motivoBloqueoDescarga = "Constancia cancelada.";
         } else if (!vigenteFecha) {
+            codigoEstadoDescarga = "EXPIRADA";
             motivoBloqueoDescarga = "Constancia vencida (fecha de corte " + entity.getFechaCorte()
                     + "). Inicia una nueva solicitud.";
         } else if (!sinAdeudo) {
+            codigoEstadoDescarga = "BLOQUEADA_ADEUDO";
             motivoBloqueoDescarga = String.format(
                     "Vivienda con adeudo actual de $%s MXN. Liquida tus cargos para descargar.", adeudo);
         } else {
             puedeDescargar = true;
+            codigoEstadoDescarga = "DISPONIBLE";
         }
 
         EstatusConstanciaNoAdeudo estatus = entity.getEstatus();
         boolean cancelableEstado = estatus != EstatusConstanciaNoAdeudo.CANCELADA
                 && estatus != EstatusConstanciaNoAdeudo.RECHAZADA;
         boolean puedeCancelar = cancelableEstado && (
-                esAdmin || (estatus == EstatusConstanciaNoAdeudo.PENDIENTE_APROBACION
+                puedeCancelarComoAdmin || (estatus == EstatusConstanciaNoAdeudo.PENDIENTE_APROBACION
                         && usuarioActualId != null
                         && usuarioActualId.equals(entity.getUsuarioSolicitanteId()))
         );
@@ -1423,8 +1439,10 @@ public class ConstanciaNoAdeudoServiceImpl implements ConstanciaNoAdeudoService 
                 .fechaAprobacion(entity.getFechaAprobacion())
                 .motivoRechazoCancelacion(entity.getMotivoRechazoCancelacion())
                 .vigente(vigenteFecha && sinAdeudo)
+                .expiradaPorFecha(expiradaPorFecha)
                 .adeudoActualCasa(adeudo)
                 .puedeDescargar(puedeDescargar)
+                .codigoEstadoDescarga(codigoEstadoDescarga)
                 .motivoBloqueoDescarga(motivoBloqueoDescarga)
                 .puedeCancelar(puedeCancelar)
                 .createdAt(entity.getCreatedAt())

@@ -239,7 +239,6 @@ public class PagoServiceImpl implements PagoService {
 
         String preferenceId = "PREF-" + UUID.randomUUID();
         String initPoint = "https://www.mercadopago.com.mx/checkout/v1/redirect?pref_id=" + preferenceId;
-        String sandboxInitPoint = "https://sandbox.mercadopago.com.mx/checkout/v1/redirect?pref_id=" + preferenceId;
 
         try {
             RestClient restClient = RestClient.builder().build();
@@ -291,9 +290,6 @@ public class PagoServiceImpl implements PagoService {
                 }
                 if (json.has("init_point")) {
                     initPoint = json.get("init_point").asText();
-                }
-                if (json.has("sandbox_init_point")) {
-                    sandboxInitPoint = json.get("sandbox_init_point").asText();
                 }
             }
         } catch (Exception e) {
@@ -360,7 +356,6 @@ public class PagoServiceImpl implements PagoService {
                 .folioTransaccion(folio)
                 .preferenceId(preferenceId)
                 .initPointUrl(initPoint)
-                .sandboxInitPointUrl(sandboxInitPoint)
                 .publicKey(pasarelaConfig.getPublicKey())
                 .montoSubtotal(montoSubtotal)
                 .montoComision(montoComision)
@@ -1304,10 +1299,21 @@ public class PagoServiceImpl implements PagoService {
         List<PagoDetalleCargoEntity> detalles = pagoDetalleCargoRepository.findByTenantIdAndPagoId(tenantId,
                 pago.getId());
 
+        ZoneId zonaMexico = ZoneId.of("America/Mexico_City");
         DateTimeFormatter dtf = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-        String fechaOpStr = pago.getFechaOperacion() != null ? pago.getFechaOperacion().format(dtf)
-                : OffsetDateTime.now().format(dtf);
-        String fechaConcStr = pago.getFechaConciliacion() != null ? pago.getFechaConciliacion().format(dtf) : null;
+        String fechaOpStr = pago.getFechaOperacion() != null
+                ? pago.getFechaOperacion().atZoneSameInstant(zonaMexico).format(dtf)
+                : OffsetDateTime.now(zonaMexico).format(dtf);
+        String fechaConcStr = pago.getFechaConciliacion() != null
+                ? pago.getFechaConciliacion().atZoneSameInstant(zonaMexico).format(dtf)
+                : null;
+
+        BigDecimal montoTotal = pago.getMontoTotal() != null ? pago.getMontoTotal() : BigDecimal.ZERO;
+        BigDecimal montoComision = pago.getMontoComision() != null ? pago.getMontoComision() : BigDecimal.ZERO;
+        BigDecimal montoSubtotal = pago.getMontoSubtotal() != null
+                ? pago.getMontoSubtotal()
+                : montoTotal.subtract(montoComision);
+        boolean tieneComision = montoComision.compareTo(BigDecimal.ZERO) > 0;
 
         List<PagoDetalleCargoResponseDTO> detDTOs = detalles != null ? detalles.stream()
                 .map(d -> PagoDetalleCargoResponseDTO.builder()
@@ -1344,7 +1350,10 @@ public class PagoServiceImpl implements PagoService {
         vars.put("fechaOperacion", fechaOpStr);
         vars.put("fechaConciliacion", fechaConcStr);
         vars.put("estatusPago", pago.getEstatusPago() != null ? pago.getEstatusPago().name() : "INICIADO");
-        vars.put("montoTotal", pago.getMontoTotal());
+        vars.put("montoSubtotal", montoSubtotal);
+        vars.put("montoComision", montoComision);
+        vars.put("tieneComision", tieneComision);
+        vars.put("montoTotal", montoTotal);
         vars.put("detalles", detDTOs);
         BigDecimal adeudoPendienteReal = (casa != null && casa.getId() != null)
                 ? cargoCasaRepository.sumMontoPendientePorCasa(tenantId, casa.getId(), ESTATUS_PENDIENTES)

@@ -65,6 +65,9 @@ public class ConstanciaNoAdeudoController {
                         "admin_constancias:update",
                         "admin_constancias:delete");
 
+        private static final Set<String> ADMIN_DELETE_AUTHORITIES = Set.of(
+                        "admin_constancias:delete");
+
         private final ConstanciaNoAdeudoService constanciaService;
 
         // ========================================================================
@@ -232,10 +235,11 @@ public class ConstanciaNoAdeudoController {
                         Authentication authentication,
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
+                boolean esAdminCancelacion = esAdminCancelacion(authentication);
                 Pageable pageable = construirPageable(page, size, sortBy, direction);
 
                 Page<ConstanciaNoAdeudoResponseDTO> response = constanciaService.listarConstanciasGlobal(
-                                search, casaId, estatus, fechaDesde, fechaHasta, tenantId, pageable);
+                                search, casaId, estatus, fechaDesde, fechaHasta, tenantId, esAdminCancelacion, pageable);
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 response,
@@ -285,9 +289,11 @@ public class ConstanciaNoAdeudoController {
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
                 UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
-                boolean esAdmin = esAdminLectura(authentication);
+                boolean esAdminLectura = esAdminLectura(authentication);
+                boolean esAdminCancelacion = esAdminCancelacion(authentication);
 
-                ConstanciaNoAdeudoResponseDTO response = constanciaService.obtenerConstanciaPorId(id, tenantId, usuarioId, esAdmin);
+                ConstanciaNoAdeudoResponseDTO response = constanciaService.obtenerConstanciaPorId(
+                                id, tenantId, usuarioId, esAdminLectura, esAdminCancelacion);
 
                 return ResponseEntity.ok(ApiResponse.success(
                                 response,
@@ -326,7 +332,7 @@ public class ConstanciaNoAdeudoController {
                         HttpServletRequest request) {
                 String tenantId = TenantSecurityUtils.extractTenantId(xClientId, authentication, request);
                 UUID usuarioId = TenantSecurityUtils.extractUserId(authentication);
-                boolean esAdmin = esAdminEscritura(authentication);
+                boolean esAdmin = esAdminCancelacion(authentication);
 
                 ConstanciaNoAdeudoResponseDTO response = constanciaService.cancelarConstancia(id, motivo, tenantId, usuarioId, esAdmin);
 
@@ -382,6 +388,10 @@ public class ConstanciaNoAdeudoController {
 
         private boolean esAdminEscritura(Authentication authentication) {
                 return tieneAlguno(authentication, ADMIN_WRITE_AUTHORITIES);
+        }
+
+        private boolean esAdminCancelacion(Authentication authentication) {
+                return tieneAlguno(authentication, ADMIN_DELETE_AUTHORITIES);
         }
 
         private boolean tieneAlguno(Authentication authentication, Set<String> permitidos) {

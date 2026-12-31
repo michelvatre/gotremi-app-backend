@@ -283,6 +283,18 @@
             text-transform: uppercase;
         }
 
+        .tipo-pill-comision {
+            background-color: #fffbeb;
+            color: #92400e;
+            border: 1px solid #fde68a;
+        }
+
+        .concept-subtext {
+            font-size: 7.5pt;
+            color: #64748b;
+            margin-top: 2px;
+        }
+
         /* TOTALES Y SITUACIÓN DE LA UNIDAD */
         .bottom-table {
             width: 100%;
@@ -353,7 +365,7 @@
             font-family: 'Courier New', Courier, monospace;
             font-size: 6.8pt;
             color: #475569;
-            word-break: break-all;
+            word-wrap: break-word;
             line-height: 1.25;
         }
 
@@ -511,7 +523,17 @@
                     <strong th:if="${tipoOperacion == 'RECARGA_SALDO_A_FAVOR'}">Abono Directo a Saldo a Favor</strong>
                     <strong th:unless="${tipoOperacion == 'RECARGA_SALDO_A_FAVOR'}">Pago General a Cuenta</strong>
                 </td>
-                <td class="num" style="font-weight: 700;" th:text="'$' + ${#numbers.formatDecimal(montoTotal, 1, 2)} + ' MXN'">$1,500.00 MXN</td>
+                <td class="num" style="font-weight: 700;" th:text="'$' + ${#numbers.formatDecimal(montoSubtotal != null ? montoSubtotal : montoTotal, 1, 2)} + ' MXN'">$1,500.00 MXN</td>
+            </tr>
+            <tr th:if="${tieneComision}">
+                <td>
+                    <strong>Comisión por servicio de pago en línea</strong>
+                    <div class="concept-subtext">Cargo por procesamiento de pasarela digital</div>
+                </td>
+                <td>
+                    <span class="tipo-pill tipo-pill-comision">COMISIÓN PASARELA</span>
+                </td>
+                <td class="num" style="font-weight: 700;" th:text="'$' + ${#numbers.formatDecimal(montoComision, 1, 2)} + ' MXN'">$16.79 MXN</td>
             </tr>
         </tbody>
     </table>
@@ -541,6 +563,14 @@
                     <tr>
                         <td style="color: #5a6e7c; padding-bottom: 6px;">Método:</td>
                         <td style="text-align: right; font-weight: 700; color: #133842; padding-bottom: 6px;" th:text="${metodoPago}">MERCADO PAGO</td>
+                    </tr>
+                    <tr th:if="${tieneComision}">
+                        <td style="color: #5a6e7c;">Subtotal conceptos:</td>
+                        <td style="text-align: right; font-weight: 600; color: #133842;" th:text="'$' + ${#numbers.formatDecimal(montoSubtotal, 1, 2)} + ' MXN'">$300.00 MXN</td>
+                    </tr>
+                    <tr th:if="${tieneComision}">
+                        <td style="color: #92400e; padding-bottom: 6px;">Comisión pasarela:</td>
+                        <td style="text-align: right; font-weight: 600; color: #92400e; padding-bottom: 6px;" th:text="'$' + ${#numbers.formatDecimal(montoComision, 1, 2)} + ' MXN'">$16.79 MXN</td>
                     </tr>
                     <tr class="totals-row-final">
                         <td>TOTAL PAGADO:</td>

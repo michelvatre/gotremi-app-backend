@@ -3,8 +3,11 @@ package com.gotremi.core.pdf.service.impl;
 import com.gotremi.core.pdf.service.PdfGeneratorService;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import com.openhtmltopdf.svgsupport.BatikSVGDrawer;
+import com.openhtmltopdf.util.XRLog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
@@ -19,7 +22,33 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class PdfGeneratorServiceImpl implements PdfGeneratorService {
 
+    static {
+        XRLog.setLoggingEnabled(false);
+    }
+
     private final SpringTemplateEngine templateEngine;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void iniciarWarmupAsincrono() {
+        Thread.ofVirtual().name("pdf-warmup").start(this::ejecutarWarmup);
+    }
+
+    public void ejecutarWarmup() {
+        long inicioMs = System.currentTimeMillis();
+        log.debug("Iniciando warm-up asíncrono del motor PDF (PDFBox/OpenHTMLtoPDF/Batik).");
+        try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            PdfRendererBuilder builder = new PdfRendererBuilder();
+            builder.useFastMode();
+            builder.useSVGDrawer(new BatikSVGDrawer());
+            builder.withHtmlContent("<html><body>.</body></html>", null);
+            builder.toStream(outputStream);
+            builder.run();
+            long elapsedMs = System.currentTimeMillis() - inicioMs;
+            log.info("Warm-up del motor PDF completado exitosamente en {} ms (bytes: {}).", elapsedMs, outputStream.size());
+        } catch (Exception e) {
+            log.warn("No se pudo completar el warm-up del motor PDF; se inicializará bajo demanda: {}", e.getMessage());
+        }
+    }
 
     @Override
     public byte[] generatePdfFromTemplate(String templatePath, Map<String, Object> variables) {

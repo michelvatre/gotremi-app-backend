@@ -54,7 +54,8 @@ public interface ConstanciaNoAdeudoService {
             UUID id,
             String tenantId,
             UUID usuarioId,
-            boolean esAdmin);
+            boolean esAdminLectura,
+            boolean esAdminCancelacion);
 
     Page<ConstanciaNoAdeudoResponseDTO> listarConstanciasGlobal(
             String search,
@@ -63,6 +64,7 @@ public interface ConstanciaNoAdeudoService {
             LocalDate fechaDesde,
             LocalDate fechaHasta,
             String tenantId,
+            boolean esAdminCancelacion,
             Pageable pageable);
 
     Page<ConstanciaNoAdeudoResponseDTO> listarMisConstancias(
